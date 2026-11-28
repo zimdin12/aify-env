@@ -547,14 +547,14 @@ Every review runs the [whole-tree gates](docs/WHOLE-TREE-TESTS.md) alongside its
 Changes to `bin/aify-env.mjs` also run the complete [bootstrap source-reader gate](docs/BOOT-SOURCE-TESTS.md),
 not just tests named after the changed feature.
 
-**`npm install` first, and the reason is the design rather than an oversight.** `pty-real.test.js`
-FAILS rather than skips on a host with no terminal support, because "the terminal path works" must not
-report green when nobody could check it. So a clone that skips the install gets one red test — which
-is honest, and confusing if you were not told. Now you were.
+**Qualify terminals on both Windows and Linux/WSL.** At the same candidate revision, run `npm install`
+and `npm test` with native Node and a built `node-pty` on each platform. On WSL, use a Linux checkout and
+Linux dependencies; do not reuse Windows `node_modules`. Configure the peer checkouts for the suite on
+both platforms, and record skips by reason.
 
-On a host where the native build genuinely cannot succeed, that same red is the truth: this environment
-runs processes with piped stdio and a console cannot render a TUI for them. `aify-env doctor` says the same
-thing in its own words.
+On either platform, `pty-real.test.js` fails rather than skips when `node-pty` is unavailable. A green
+suite must not claim that the terminal path works without testing it. If the native build cannot succeed,
+Env still runs processes with piped stdio, and `aify-env doctor` reports the missing terminal support.
 
 Several of them exist because a component observed only in its empty or failing state has not been
 observed:

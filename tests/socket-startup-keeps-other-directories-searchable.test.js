@@ -16,7 +16,7 @@ const observer = pathToFileURL(path.join(import.meta.dirname, "helpers/socket-bi
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test("default socket startup leaves definitions searchable and the socket born private",
-  { skip: process.platform === "win32" }, async (t) => {
+  { skip: process.platform === "win32" && "Windows uses a named pipe, not a Unix socket with POSIX modes" }, async (t) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "sk-"));
     const directory = path.join(root, ".aify/agent-definitions");
     const record = path.join(root, "socket-birth.jsonl");
