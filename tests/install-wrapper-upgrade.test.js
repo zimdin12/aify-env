@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { pinnedWrapperSource } from '../lib/wrapper-pin.mjs';
-import { wrapperPayloadDigest } from '../lib/wrapper-bootstrap.mjs';
+import { ensureWrapper, wrapperPayloadDigest } from '../lib/wrapper-bootstrap.mjs';
 
 const entry = fileURLToPath(new URL('../bin/aify-env-install.mjs', import.meta.url));
 const windows = process.platform === 'win32';
@@ -58,7 +58,8 @@ function fixture(t, { linkedPrefix = false } = {}) {
     assert.equal(fs.existsSync(registry), false);
     return result.stdout + result.stderr;
   }
-  return { home, desired, old, install, link, guided, root, marker, binRoot };
+  return { home, desired, old, install, link, guided, root, marker, binRoot,
+    env: { ...env, PATH: binRoot + path.delimiter + process.env.PATH } };
 }
 
 test('wrapper identity excludes generated Python bytecode but includes other files', t => {
@@ -78,6 +79,32 @@ test('wrapper identity excludes generated Python bytecode but includes other fil
 
   fs.writeFileSync(path.join(lib, 'other.py'), 'pass');
   assert.notEqual(wrapperPayloadDigest(root), pin, 'an added source file must still change wrapper identity');
+});
+
+test('bootstrap returns the root only after reusing or upgrading an owned package', async t => {
+  const f = fixture(t);
+  const notices = [];
+  const check = (source, pinnedDigest) => ensureWrapper({ source, pinnedDigest, env: f.env, say: line => notices.push(line) });
+  const pin = wrapperPayloadDigest(f.desired);
+  f.install(f.desired);
+  // An exact owned install must not need its source to be available.
+  assert.deepEqual(await check(path.join(f.home, 'absent-source'), pin), { root: f.root });
+  assert.deepEqual(notices, []);
+
+  f.install(f.old);
+  assert.equal(f.marker(), f.marker(f.old));
+  assert.deepEqual(await check(f.desired, pin), { root: f.root });
+  assert.equal(f.marker(), f.marker(f.desired));
+  assert.equal(notices.length, 1);
+
+  const launcher = path.join(f.binRoot, windows ? `${bin}.cmd` : bin);
+  fs.unlinkSync(launcher);
+  const result = await check(f.old, wrapperPayloadDigest(f.old));
+  assert.match(result.problem, /npm bin .* is missing/);
+  assert.equal(Object.hasOwn(result, 'root'), false);
+  assert.equal(f.marker(), f.marker(f.desired));
+  assert.equal(fs.existsSync(launcher), false);
+  assert.equal(notices.length, 1, 'refusal must not start another install');
 });
 
 test('guided bootstrap replaces an owned stale global even when the version and manifest match', t => {
