@@ -64,6 +64,13 @@ invented.
 `serviceContacts` carries `{name, endpoint, channel, at, ok, error}` from work this daemon already did.
 `at` is the attempt time in milliseconds since epoch. An older attempt is history, not a fresh health
 probe. Match name and endpoint to the current registration. Use `aify-env doctor` for a direct probe.
+`diagnosticNotices` contains the structured watcher subset of the host's bounded recent notice ring,
+including on a headless host. Match `terminalId` to the current terminal. Folder-trust entries carry
+`dialog`, `step`, `outcome`, `reason`, `count`, and `atMs`. `answered` means the runner accepted the
+write, not that the runtime moved the cursor. `still-waiting` means the watcher saw the dialog and did
+not write. The ring is not durable across restart; absence does not prove that no dialog appeared.
+Screen text, raw errors and ordinary log lines are not returned through this field.
+
 `rosterRevision` is an opaque local invalidation token, not a roster or a verdict. The picker compares
 it for equality only while open; it still obtains its authoritative list through `/agents/startable`.
 

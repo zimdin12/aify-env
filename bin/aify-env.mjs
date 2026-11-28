@@ -316,12 +316,9 @@ const NO_DASHBOARD = ["1", "true", "yes"].includes(
  * frame. So this flips on success and stays false otherwise.
  */
 /** The daemon's own voice: into the view when it owns the screen, to stderr when it does not. */
-function logLine(message) {
-  if (boot.ownsScreen) {
-    NOTICES.add(message);
-    return;
-  }
-  process.stderr.write(`[aify-env] ${message}${chr10}`);
+function logLine(message, diagnostic = null) {
+  if (boot.ownsScreen || diagnostic) NOTICES.add(message, diagnostic);
+  if (!boot.ownsScreen) process.stderr.write(`[aify-env] ${message}${chr10}`);
 }
 // AND DIE TOGETHER — one path, in lib/shutdown.mjs, because there were two here and they disagreed.
 //
@@ -409,6 +406,7 @@ const server = createServer(createDaemonHttp({
         // 2026-09-02 the first was healthy while the second was refused every time for hours with
         // nothing anywhere able to say so. `/health` reported the half that was fine.
         plugins: servicePlugins.report(),
+        diagnosticNotices: NOTICES.diagnostics(),
         serviceContacts: [...servicePlugins.capabilities('serviceContact').map(read => read()).filter(Boolean),
           ...advertiser.contacts()],
         rosterRevision: JSON.stringify([definitionStore.readOnlyRevision(),

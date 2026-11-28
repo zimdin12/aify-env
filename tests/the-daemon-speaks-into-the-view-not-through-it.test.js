@@ -157,7 +157,7 @@ test("THE VIEW STILL RENDERS EVERYTHING ELSE, which is the control", async () =>
 
 for (const ownsScreen of [false, true]) test(`the routed plugin sink follows the acquired view's actual ownership: ${ownsScreen}`, async () => {
   const src = readFileSync(new URL('../bin/aify-env.mjs', import.meta.url), 'utf8');
-  const route = /function logLine\(message\) \{[\s\S]*?\n\}/.exec(src)?.[0];
+  const route = /function logLine\(message[^)]*\) \{[\s\S]*?\n\}/.exec(src)?.[0];
   assert.ok(route, 'the unmoved routed sink remains identifiable');
   assert.match(src, /log: logLine,/, 'the entry hands that sink to the actual boot API');
   assert.match(src, /notices: NOTICES,/, 'the same ring reaches the API');
@@ -175,4 +175,9 @@ for (const ownsScreen of [false, true]) test(`the routed plugin sink follows the
   assert.deepEqual({ stderr, notices: notices.recent().map(row => row.text) }, ownsScreen
     ? { stderr: ['[aify-env] before\n'], notices: ['plugin'] }
     : { stderr: ['[aify-env] before\n', '[aify-env] plugin\n'], notices: [] });
+  const decision = { terminalId: 'fixture-terminal', dialog: 'folderTrust', step: 'leave-no', outcome: 'still-waiting', reason: 'policy-off' };
+  f.captured.plugins.log('a safe watcher decision', decision);
+  assert.deepEqual(notices.diagnostics(), [{ ...decision, count: 1, atMs: 0 }], 'the real log sink retains tagged diagnostics even headless');
+  assert.equal(stderr.includes('[aify-env] a safe watcher decision\n'), !ownsScreen);
+  assert.match(src, /diagnosticNotices: NOTICES\.diagnostics\(\)/, 'the health dependencies read the same ring');
 });
