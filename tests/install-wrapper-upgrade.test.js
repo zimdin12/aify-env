@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
-import { pinnedWrapperSource } from '../lib/wrapper-pin.mjs';
+import { pinnedWrapperSource, wrapperGitPin } from '../lib/wrapper-pin.mjs';
 import { ensureWrapper, wrapperPayloadDigest } from '../lib/wrapper-bootstrap.mjs';
 
 const entry = fileURLToPath(new URL('../bin/aify-env-install.mjs', import.meta.url));
@@ -118,6 +118,46 @@ test('guided bootstrap replaces an owned stale global even when the version and 
   assert.doesNotMatch(f.guided(), /installing aify-wrapper/, 'an exact npm-owned package is reused');
   assert.equal(fs.statSync(path.join(f.root, markerFile)).mtimeMs, onDisk);
 });
+
+for (const matches of [true, false]) {
+  test(`a GitHub pin ${matches ? 'installs from a private exact checkout' : 'refuses mismatched bytes before installing'}`, async t => {
+    const f = fixture(t);
+    const env = { ...f.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(f.home, 'empty-gitconfig'),
+      GIT_ALLOW_PROTOCOL: 'file', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_COUNT: '0' };
+    fs.writeFileSync(env.GIT_CONFIG_GLOBAL, '');
+    const git = (...args) => {
+      const result = spawnSync('git', args, { cwd: f.desired, env, encoding: 'utf8', timeout: 15000 });
+      assert.equal(result.status, 0, `${result.stderr}\n${result.stdout}`);
+      return result.stdout.trim();
+    };
+    const desired = wrapperPayloadDigest(f.desired);
+    git('init', '-q');
+    git('add', '.');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@invalid.example', 'commit', '-qm', 'exact fixture');
+    const sha = git('rev-parse', 'HEAD');
+    // Rewrite only this repo's HTTPS URL, in these child processes. No network and no npm substitute.
+    env.GIT_CONFIG_COUNT = '1';
+    const { repo } = wrapperGitPin(pinnedWrapperSource());
+    env.GIT_CONFIG_KEY_0 = `url.${pathToFileURL(f.desired).href}.insteadOf`;
+    env.GIT_CONFIG_VALUE_0 = `https://github.com/${repo}.git`;
+    const source = `github:${repo}#${sha}`;
+    assert.equal(fs.existsSync(f.root), false);
+    const notices = [];
+    const result = await ensureWrapper({ source, pinnedDigest: matches ? desired : '0'.repeat(64), env, say: line => notices.push(line) });
+    if (matches) {
+      assert.deepEqual(result, { root: f.root });
+      assert.equal(f.marker(), f.marker(f.desired));
+      assert.equal(fs.lstatSync(f.root).isDirectory(), true);
+      assert.equal(notices.length, 1);
+      assert.ok(fs.existsSync(path.join(f.binRoot, bin + (windows ? '.cmd' : ''))));
+    } else {
+      assert.match(result.problem, /packed bytes do not match the recorded pin/);
+      assert.equal(fs.existsSync(f.root), false);
+      assert.equal(fs.existsSync(f.binRoot), false);
+      assert.deepEqual(notices, []);
+    }
+  });
+}
 
 test('a fresh override is packed and installed as a real global package', t => {
   const f = fixture(t);
