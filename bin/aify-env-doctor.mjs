@@ -61,12 +61,14 @@ function readRegistry() {
 /** One HTTP knock, reduced to the three things a check cares about. */
 async function knock(url) {
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    const signal = AbortSignal.timeout(PROBE_TIMEOUT_MS);
+    const response = await fetch(url, { signal });
     let body = null;
     try {
       body = await response.json();
     } catch {
-      body = null;
+      // A stalled body is still a timeout, not a complete response from a foreign service.
+      if (signal.aborted) throw signal.reason;
     }
     return { ok: true, body, status: response.status };
   } catch (error) {

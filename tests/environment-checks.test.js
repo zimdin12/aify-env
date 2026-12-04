@@ -190,7 +190,18 @@ test("a NON-2xx answer is not an environment either", () => {
 test("nothing listening is still a failure that says to start one", () => {
   const check = environmentCheck("http://127.0.0.2:1", { ok: false, error: "ECONNREFUSED" });
   assert.equal(check.state, STATE.FAILED);
-  assert.match(check.fix, /aify-env/);
+  assert.equal(check.fix, "Start one with: aify-env");
+});
+
+test("an absent answer or a transport error other than connection refusal is not proof of absence", () => {
+  const endpoint = "http://127.0.0.2:1";
+  for (const answer of [undefined, { ok: false, error: "ECONNRESET" }]) {
+    const check = environmentCheck(endpoint, answer);
+    assert.equal(check.state, STATE.UNANSWERED);
+    assert.ok(check.detail.includes(endpoint));
+    assert.match(check.detail, /check.*endpoint.*retry/i);
+    assert.equal(check.fix, "");
+  }
 });
 
 test("a body that is not an object at all is refused rather than probed", () => {

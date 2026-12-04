@@ -6,21 +6,55 @@
 // is the property the whole three-state design exists for, and it lives in one line at the bottom of
 // a binary — exactly the kind of line that gets simplified back to a boolean by someone tidying up.
 //
-// Every endpoint here is 127.0.0.2:1 — set, and reachable by nothing. A verifier test that found a
-// real service would be reporting on the operator's live fleet.
+// Endpoints are either the unused loopback address below or a listener owned by the test.
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
+import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 import { sealedDoctorEnv } from "./_sealed-doctor-env.mjs";
 
 const DOCTOR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "aify-env-doctor.mjs");
 const NOWHERE = "http://127.0.0.2:1";
+const runDoctorFile = promisify(execFile);
+
+for (const phase of ["headers", "body"]) {
+  test(`a health timeout waiting for ${phase} is unanswered, and never advises starting Env`, { timeout: 20_000 }, async (t) => {
+    const requests = [];
+    const server = createServer((request, response) => {
+      requests.push(`${request.method} ${request.url}`);
+      if (phase === "body") {
+        response.writeHead(200, { "Content-Type": "application/json" });
+        response.write('{"status":');
+      }
+      // Leave the response incomplete until the doctor aborts its own fetch.
+    });
+    const bound = once(server, "listening");
+    server.listen(0, "127.0.0.1");
+    t.after(() => new Promise(resolve => {
+      server.close(resolve);
+      server.closeAllConnections();
+    }));
+    await bound;
+    const endpoint = `http://127.0.0.1:${server.address().port}`;
+    const env = sealedDoctorEnv({ AIFY_ENV_ENDPOINT: endpoint });
+    delete env.AIFY_PROBE_TIMEOUT_MS;
+    const { stdout } = await runDoctorFile(process.execPath, [DOCTOR, "--json"], { env, timeout: 15_000 });
+    assert.deepEqual(requests, ["GET /health"], "the doctor reached only the owned fixture, exactly once");
+    const row = JSON.parse(stdout).checks.find(c => c.id === "environment");
+    assert.equal(row.state, "unanswered", JSON.stringify(row));
+    assert.match(row.detail, /could not establish.*timed out/i);
+    assert.match(row.detail, /check.*endpoint.*retry/i);
+    assert.doesNotMatch(`${row.detail} ${row.fix}`, /start one|free .*endpoint/i);
+  });
+}
 
 function spawnDoctor({ registry, args = [] }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aify-doc-"));

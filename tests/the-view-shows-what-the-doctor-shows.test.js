@@ -196,13 +196,13 @@ test("COLLECTION IS PURE OF THE HOST — every input is injected", async () => {
   // observe the machine it runs on and the assertions below would be decided by that host.
   const checks = await collectEnvironmentChecks({
     endpoint: "http://example.invalid",
-    knock: async () => ({ ok: false, error: "nothing there" }),
+    knock: async () => ({ ok: false, error: "timed out" }),
     readRegistry: () => ({ missing: true }),
     terminalSupport: () => ({ available: true, reason: "" }),
     readCredentialStore: async () => ({ names: [] }),
   });
   const byId = Object.fromEntries(checks.map((c) => [c.id, c.state]));
-  assert.equal(byId.environment, "failed", "an endpoint answering nothing is a FACT, not a mystery");
+  assert.equal(byId.environment, "unanswered", "a timeout cannot establish whether an environment is running");
   assert.equal(byId.processes, "unanswered", "no environment answered, so what it owns is unknown");
 });
 
@@ -212,11 +212,12 @@ test("an absent environment is FAILED and its contents UNANSWERED, never zero", 
   // into a calm one.
   const checks = await collectEnvironmentChecks({
     endpoint: "http://example.invalid",
-    knock: async () => ({ ok: false, error: "connection refused" }),
+    knock: async () => ({ ok: false, error: "ECONNREFUSED" }),
     readRegistry: () => ({ text: "" }),
     terminalSupport: () => ({ available: false, reason: "no pty" }),
     readCredentialStore: async () => ({ names: [] }),
   });
+  assert.equal(checks.find((c) => c.id === "environment").state, "failed");
   const processes = checks.find((c) => c.id === "processes");
   assert.equal(processes.state, "unanswered");
   assert.doesNotMatch(String(processes.detail), /0 process/);
