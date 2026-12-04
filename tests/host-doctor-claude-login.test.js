@@ -173,6 +173,67 @@ const homeWith = (files) => (path) => {
 const SET_UP = JSON.stringify({ hasCompletedOnboarding: true });
 const LOGGED_IN = JSON.stringify(creds({ refreshTokenExpiresAt: hours(500) }));
 
+for (const [label, fields] of [
+  ["marked ended", { loginEnded: "2026-09-02" }],
+  ["both token fields cleared", { accessToken: "", refreshToken: "" }],
+]) {
+  test(`an OAuth record ${label} is treated like an absent login, even with an old deadline`, () => {
+    const record = creds({ expiresAt: 0, refreshTokenExpiresAt: hours(-3), ...fields });
+    const options = { now: () => NOW, claudeAgents: ["probe"], env: {}, platform: "win32" };
+    const absent = claudeLoginCheck({ ...options, readFile: homeWith({ ".claude.json": SET_UP }) });
+    const ended = claudeLoginCheck({ ...options, readFile: homeWith({
+      ".claude.json": SET_UP, ".credentials.json": JSON.stringify(record),
+    }) });
+    assert.equal(claudeLoginStateAt(record, NOW).state, CLAUDE_LOGIN_UNKNOWN);
+    assert.equal(absent.code, "no-login");
+    assert.deepEqual(ended, absent);
+    assert.match(ended.detail, /no Claude OAuth login is recorded/);
+    assert.doesNotMatch(ended.detail, /no claude agent can work|EXPIRED/i);
+  });
+}
+
+const EXPIRED = JSON.stringify(creds({ refreshTokenExpiresAt: hours(-3) }));
+const ENDED = JSON.stringify(creds({ accessToken: "", refreshToken: "", expiresAt: 0,
+  refreshTokenExpiresAt: hours(-3), loginEnded: "2026-09-02" }));
+const HELPER = JSON.stringify({ apiKeyHelper: "DO-NOT-RUN-OR-PRINT-THIS-COMMAND" });
+const checkSetUp = (files, reads = []) => {
+  const read = homeWith({ ".claude.json": SET_UP, ...files });
+  return claudeLoginCheck({
+    home: "/home/probe", now: () => NOW, claudeAgents: ["probe"], env: {}, platform: "win32",
+    readFile: path => { reads.push(path); return read(path); },
+  });
+};
+
+for (const [label, files] of [["ended OAuth record", { ".credentials.json": ENDED }], ["absent credentials file", {}]]) {
+  test(`a configured user apiKeyHelper skips OAuth aging with an ${label}`, () => {
+    const reads = [];
+    const row = checkSetUp({ ...files, "settings.json": HELPER }, reads);
+    assert.equal(row.code, "skipped");
+    assert.equal(reads.at(-1), join("/home/probe", ".claude", "settings.json"));
+    assert.equal(row.state, "passed");
+    assert.equal(row.fix, "");
+    assert.match(row.detail, /apiKeyHelper is configured/);
+    assert.doesNotMatch(row.detail, /DO-NOT-RUN-OR-PRINT/);
+  });
+}
+
+test("blank or unreadable user settings do not hide a missing login", () => {
+  for (const settings of [JSON.stringify({ apiKeyHelper: "" }), JSON.stringify({ apiKeyHelper: "  " }),
+    JSON.stringify({ apiKeyHelper: true }), "{not json"]) {
+    const row = checkSetUp({ "settings.json": settings });
+    assert.equal(row.code, "no-login");
+    assert.equal(row.state, "failed");
+  }
+});
+
+test("an intact expired OAuth grant is still aged without reading the helper setting", () => {
+  const reads = [];
+  const row = checkSetUp({ ".credentials.json": EXPIRED, "settings.json": HELPER }, reads);
+  assert.equal(row.code, CLAUDE_LOGIN_EXPIRED);
+  assert.equal(row.state, "failed");
+  assert.deepEqual(reads, [join("/home/probe", ".claude.json"), join("/home/probe", ".claude", ".credentials.json")]);
+});
+
 test("CLAUDE AGENTS DEFINED AND CLAUDE NEVER STARTED: the row FAILS and names the fix", () => {
   const row = claudeLoginCheck({ readFile: homeWith({}), now: () => NOW, claudeAgents: ["probe"], env: {}, platform: "linux" });
   assert.equal(row.state, "failed");
