@@ -13,17 +13,17 @@ async function prepare(f) {
   const loss = file.replace('.jsonl', '.loss'); fs.writeFileSync(loss, '?');
   commit(f.open(), f.open().read()); await owner.end();
   const terminal = f.open().read(); assert.equal(terminal.gaps[0]?.reason, 'reclaimed');
-  return { file, loss, terminal, record: r };
+  return { file, loss, terminal, record: r, witnessPid: owner.child.pid };
 }
 
 test('native crashes retain exact terminal obligation and distinguish committed unlink outcomes from ambiguous missing paths', options, async t => {
   // No before-marker boundary: a crash there leaves the disk byte-for-byte as the plain post-ACK state, which every
   // boundary after before-ack-save already starts from.
   for (const boundary of ['before-ack-save', 'after-marker', 'marker-saved', 'after-raw', 'raw-saved']) {
-    const f = await reclamationFixture(t), { file, loss, terminal } = await prepare(f);
+    const f = await reclamationFixture(t), { file, loss, terminal, witnessPid } = await prepare(f);
     if (boundary !== 'before-ack-save') commit(f.open(), terminal);
     const input = path.join(f.root, 'crash-input.json');
-    const bytes = Buffer.from(JSON.stringify({ boundary, directory: f.directory, endpoint: f.endpoint,
+    const bytes = Buffer.from(JSON.stringify({ boundary, directory: f.directory, endpoint: f.endpoint, witnessPid,
       wrapper: process.env.AIFY_WRAPPER_REPO, token: terminal.token })); fs.writeFileSync(input, bytes);
     const before = createHash('sha256').update(bytes).digest('hex');
     const env = { ...process.env };
