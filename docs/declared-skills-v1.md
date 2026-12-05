@@ -30,6 +30,14 @@ The current slice exercises a toy service. Existing service installers are not r
 
 Call `skillDirectory(value)` from `aify-env/client/installed-skills` with the `aifySkills` value. It returns the directory string or `null`, using the same grammar as the installer. One leading dot is allowed in a declared directory segment, as in `.agents/skills`, and in its recorded source path. `.` and `..` are refused. Skill names and entries inside a skill tree cannot start with a dot. This check reads no filesystem and does not verify package admission or placement.
 
+## List recorded placements
+
+Call `readInstalledSkillPlacements({ home })` from `aify-env/client/installed-skills` with the
+absolute host home. It returns validated `{ service, client, destination, revision }` rows, using
+the harness and approved source revision recorded by the installer. No receipt returns `null`; an
+empty receipt returns `[]`. An invalid or unreadable receipt throws. This read does not inspect or
+repair destination trees. Use `verifyPlacement` to check the installed bytes.
+
 ## Verify a recorded placement
 
 Call `verifyPlacement({ home, service, skill, harness })` from `aify-env/client/installed-skills`. Pass the absolute host home that owns `.aify`, the registered service name, the declared skill directory name, and the selected client (`claude`, `codex`, or `hermes`). Do not substitute a runtime-specific config home for `home`.

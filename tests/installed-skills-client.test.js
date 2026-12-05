@@ -7,7 +7,7 @@ import { test } from "node:test";
 import * as installedSkills from "aify-env/client/installed-skills";
 import { SkillPlacer, skillDirectory } from "../lib/install-skills.mjs";
 
-const { verifyPlacement } = installedSkills;
+const { readInstalledSkillPlacements, verifyPlacement } = installedSkills;
 
 test("the public declaration check uses the installer's grammar", () => {
   assert.equal(installedSkills.skillDirectory, skillDirectory, "connect must share the installer's declaration check");
@@ -39,6 +39,47 @@ function fixture(t, { place = true, directory = "skills" } = {}) {
   if (place) put();
   return { root, home, query, put, src, destination: path.join(runtimeSkills, skill), receipt: path.join(home, ".aify", "installed-skills.json") };
 }
+
+test("the public list reports recorded placements without inspecting the installed tree", t => {
+  const f = fixture(t);
+  fs.rmSync(f.destination, { recursive: true });
+  assert.deepEqual(readInstalledSkillPlacements({ home: f.home }), [{
+    service: f.query.service, client: f.query.harness, destination: f.destination, revision: "a".repeat(40),
+  }]);
+  assert.equal(verifyPlacement(f.query).state, "absent", "tree verification still checks the destination");
+});
+
+test("the public list distinguishes no receipt from a receipt with no placements", t => {
+  const f = fixture(t, { place: false });
+  assert.equal(readInstalledSkillPlacements({ home: f.home }), null);
+  assert.equal(fs.existsSync(path.dirname(f.receipt)), false, "absence did not create an install directory");
+  fs.mkdirSync(path.dirname(f.receipt));
+  fs.writeFileSync(f.receipt, JSON.stringify({ version: 1, placements: [] }));
+  assert.deepEqual(readInstalledSkillPlacements({ home: f.home }), []);
+  assert.throws(() => readInstalledSkillPlacements({ home: "relative" }), TypeError);
+});
+
+test("the public list refuses malformed receipts without quoting their contents", t => {
+  const f = fixture(t);
+  const actual = JSON.parse(fs.readFileSync(f.receipt, "utf8"));
+  for (const data of ["private-fixture-content", JSON.stringify({ ...actual, placements: [{ ...actual.placements[0], digest: "invalid" }] })]) {
+    fs.writeFileSync(f.receipt, data);
+    assert.throws(() => readInstalledSkillPlacements({ home: f.home }), { message: "installed-skills.json is invalid or unreadable" });
+  }
+});
+
+test("the public list does not report a receipt read failure as absent", t => {
+  const f = fixture(t);
+  const read = fs.readFileSync;
+  const denied = t.mock.method(fs, "readFileSync", (file, ...args) => {
+    if (file === f.receipt) throw Object.assign(new Error("fixture access denied"), { code: "EACCES" });
+    return read(file, ...args);
+  });
+  try {
+    assert.throws(() => readInstalledSkillPlacements({ home: f.home }), { message: "installed-skills.json is invalid or unreadable" });
+    assert.equal(denied.mock.calls.length, 1, "the error came from reading the existent receipt");
+  } finally { denied.mock.restore(); }
+});
 
 test("a dot-leading package directory produces a receipt the public reader accepts", t => {
   const f = fixture(t, { place: false, directory: ".agents/skills" });
