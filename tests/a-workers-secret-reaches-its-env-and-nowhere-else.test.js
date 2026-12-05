@@ -95,7 +95,7 @@ async function startDefinedWorker(t, value) {
     + ' const held = setInterval(() => { if (fs.existsSync(out + ".release")) clearInterval(held); }, 20);';
   fs.writeFileSync(launcher, ["#!/bin/bash", 'HARNESS_WRAPPER_VERSION="0.6.0"',
     'printf "%s" "$OPENAI_API_KEY" > "$SECRET_OUT.bash"',
-    `exec "$NODE_FOR_TEST" -e '${childScript}'`, ""].join("\n"));
+    `exec "$NODE_FOR_TEST" -e '${childScript}'`, ""].join("\n"), { mode: 0o700 });
 
   const store = new DefinitionStore({ dir: storeDir, lockWaitMs: 2000 });
   await store.set("lead", { name: "Lead", role: "coder", harness: "claude", mode: "managed", workspace: slashed(root),

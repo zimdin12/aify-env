@@ -49,8 +49,8 @@ function sealed(label) {
 
 function longLauncher(dir) {
   const file = path.join(dir, "long-aify");
-  fs.writeFileSync(file, ["#!/usr/bin/env bash", 'HARNESS_WRAPPER_VERSION="0.6.0"', "sleep 120", ""]
-    .join(String.fromCharCode(10)));
+  fs.writeFileSync(file, ["#!/usr/bin/env bash", 'HARNESS_WRAPPER_VERSION="0.6.0"', ': > launcher-entered', "sleep 120", ""]
+    .join(String.fromCharCode(10)), { mode: 0o700 });
   return file;
 }
 
@@ -96,6 +96,9 @@ async function environmentWithWork(box, port) {
   });
   assert.equal(created.status, 201, `could not start a process: ${created.status}`);
   const { id, pid } = await created.json();
+  const entered = path.join(box.dir, "launcher-entered");
+  for (let i = 0; i < 200 && alive(pid) && !fs.existsSync(entered); i++) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.ok(fs.existsSync(entered), "the owned launcher did not execute");
   assert.ok(alive(pid), "nothing was running, so this test would prove nothing");
   return { daemon, workerPid: pid, workerId: id };
 }

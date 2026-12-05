@@ -55,8 +55,8 @@ function sealed(label) {
 
 function longLauncher(dir) {
   const file = path.join(dir, "long-aify");
-  fs.writeFileSync(file, ["#!/usr/bin/env bash", 'HARNESS_WRAPPER_VERSION="0.6.0"', "sleep 120", ""]
-    .join(String.fromCharCode(10)));
+  fs.writeFileSync(file, ["#!/usr/bin/env bash", 'HARNESS_WRAPPER_VERSION="0.6.0"', ': > launcher-entered', "sleep 120", ""]
+    .join(String.fromCharCode(10)), { mode: 0o700 });
   return file;
 }
 
@@ -95,6 +95,9 @@ test("a --port 0 start leaves a running instance's processes AND its record alon
 
     // ANTI-VACUITY, both halves. A test that runs against nothing alive, or against an empty record,
     // passes whatever the daemon does.
+    const entered = path.join(box.dir, "launcher-entered");
+    for (let i = 0; i < 200 && alive(pid) && !fs.existsSync(entered); i++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.ok(fs.existsSync(entered), "the owned launcher did not execute");
     assert.ok(alive(pid), "nothing was running, so this test would prove nothing");
     const before = JSON.parse(fs.readFileSync(box.record, "utf8"));
     assert.equal(before.length, 1, "the record did not describe the running process");
