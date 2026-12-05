@@ -64,6 +64,28 @@ function hookSettingsRegion(source) {
   return source.slice(begin + 1, end);
 }
 
+function claudeStartupCallers(source) {
+  const [claim, ...extraClaims] = source.matchAll(/^[ \t]+aify_lease_claim .*claude-code.*$/gm);
+  const [lifetime, ...extraStarts] = source.matchAll(/^([ \t]*)aify_lifetime_start .*\bSessionStart\b.*$/gm);
+  const shared = source.match(/^if \[ "\$CLAUDE_AIFY_SHARED" = true \]; then\r?\n[\s\S]*?^fi$/m);
+  const runtime = source.match(/^AIFY_RUNTIME_RUNNING=1$/m);
+  assert.ok(claim && lifetime && shared && runtime && !extraClaims.length && !extraStarts.length,
+    'maintained caller sites required');
+  const afterShared = shared.index + shared[0].length;
+  let invocation = lifetime.index;
+  if (lifetime[1]) {
+    const setup = source.match(/^aify_finish_launch_setup\(\) \{\r?\n[\s\S]*?^}$/m);
+    const [call, ...extraCalls] = source.matchAll(/^aify_finish_launch_setup$/gm);
+    assert.ok(setup && setup.index < lifetime.index && lifetime.index < setup.index + setup[0].length
+      && setup.index + setup[0].length <= shared.index && call && !extraCalls.length,
+    'maintained launch setup definition and invocation required');
+    invocation = call.index;
+  }
+  assert.ok(claim.index < shared.index && afterShared <= invocation && invocation < runtime.index,
+    'lease, shared handoff, lifetime invocation and runtime must stay in order');
+  return { claim: claim[0].trimStart(), lifetime: lifetime[0].trimStart() };
+}
+
 const OWN_SERVICE = 'AIFY_OWN_SERVICE="@@SERVICE_NAME@@"';
 function withOwnService(source, region) {
   // New templates gate both Comms hook creation and exit reporting on this local value.
@@ -159,9 +181,7 @@ class StartupComposition {
     // Include the template's own prelude, so newly added hook defaults cannot become missing fixture inputs.
     const hookSettings = withOwnService(this.source, hookSettingsRegion(this.source))
       .replaceAll('@@WRAPPER_DIR@@', forward(WRAPPER));
-    const claim = this.source.match(/^\s+aify_lease_claim .*claude-code.*$/m)?.[0];
-    const lifetime = this.source.match(/^aify_lifetime_start .*SessionStart.*$/m)?.[0];
-    assert.ok(claim && lifetime, 'maintained caller sites required');
+    const { claim, lifetime } = claudeStartupCallers(this.source);
     let argv = ['--resident', '--aify-agent', 'fixture'];
     if (restore) {
       const { restoreArgv } = await import(pathToFileURL(path.join(WRAPPER, 'lib/herdr-replay.mjs')).href);
@@ -225,6 +245,23 @@ async function fixture(t, harness = 'claude', alteration = '') {
   t.after(() => f.close()); await f.initialize(); return f;
 }
 const options = { skip: SKIP, timeout: 240_000 };
+
+const nestedLifetime = 'aify_lifetime_start fixture claude resident SessionStart';
+const nestedClaim = 'aify_lease_claim fixture claude-code resident';
+const sharedBranch = 'if [ "$CLAUDE_AIFY_SHARED" = true ]; then\n  aify_shared_handoff\nfi';
+function nestedStartup(beforeShared = '', afterShared = 'aify_finish_launch_setup') {
+  return `  ${nestedClaim}\naify_finish_launch_setup() {\n  ${nestedLifetime}\n}\n${beforeShared}\n${sharedBranch}\n${afterShared}\nAIFY_RUNTIME_RUNNING=1\n`;
+}
+
+test('the maintained nested lifetime call is extracted only from the foreground setup', () => {
+  assert.deepEqual(claudeStartupCallers(nestedStartup()), { claim: nestedClaim, lifetime: nestedLifetime });
+});
+test('a lifetime line in an uncalled setup function is not a producer', () => {
+  assert.throws(() => claudeStartupCallers(nestedStartup('', '')), /setup definition and invocation required/);
+});
+test('moving the setup invocation ahead of shared handoff refuses extraction', () => {
+  assert.throws(() => claudeStartupCallers(nestedStartup('aify_finish_launch_setup', '')), /must stay in order/);
+});
 
 test('a region that reads the own-service selector requires its unique template assignment', () => {
   const region = 'printf "%s" "$AIFY_OWN_SERVICE"';
