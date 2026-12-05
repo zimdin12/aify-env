@@ -91,7 +91,7 @@ test("an entered operation that outlives the role's release cannot apply its eff
   const outcome = await a.residents.release({ waitMs: 50 });
   assert.deepEqual(outcome, { timedOut: true, abandoned: 1 });
   assert.equal(a.residents.enter(), null);
-  assert.throws(() => entered.host.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-start", firedAtUs: T2 },
+  await assert.rejects(entered.host.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-start", firedAtUs: T2 },
     { guard: entered.op.guard }), { code: "NOT_OWNER" });
   entered.op.done();
   assert.equal(turns(dir), null, "a late operation wrote after the release");

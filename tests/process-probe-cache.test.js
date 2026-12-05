@@ -59,7 +59,7 @@ test("A TURN EVENT IS ANSWERED BEFORE THE OS IS: the probe runs in the backgroun
   io.serving = true;
   io.clock.ms += PROBE_REUSE_MS + 1;
   const events = new AgentTurnEvents({ host, instance: "default" });
-  const answered = events.receive("lead", { kind: "turn-start", instance: "default", lifetime: L1, firedAtUs: WRITTEN + 1 });
+  const answered = await events.receive("lead", { kind: "turn-start", instance: "default", lifetime: L1, firedAtUs: WRITTEN + 1 });
   assert.equal(answered.status, 200, JSON.stringify(answered.body));
   assert.equal(io.pending.length, 1, "the OS is being asked, and the event did not wait for it");
   io.answerNext(new Map([[41, RUNNING]]));

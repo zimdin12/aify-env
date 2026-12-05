@@ -91,7 +91,7 @@ test("actual fetch resolves endpoint origin and sends complete available/offline
 
 test("changes and partial-after-complete unavailable carry top-level inputs without losing the ACK view", async (t) => {
   const f = await fixture(t); await f.tick();
-  f.host.applyEvent({ agentId: "lead", lifetime: L, kind: "turn-start", firedAtUs: AT + 1 });
+  await f.host.applyEvent({ agentId: "lead", lifetime: L, kind: "turn-start", firedAtUs: AT + 1 });
   await f.tick(); assert.equal(f.calls[1].body.kind, "changes"); envelope(f.calls[1].body);
   f.harnessFailure(true); await f.tick();
   assert.equal(f.calls[2].body.kind, "unavailable"); envelope(f.calls[2].body);
@@ -116,7 +116,7 @@ test("real token ending and recreation removes only actual selected tokens, neve
 
 test("B6: an open turn's age is taken on the sender's clock when the body is built; no build is sent when none was given", async (t) => {
   const f = await fixture(t, { nowMs: () => AT / 1000 + 2500 }); await f.tick();
-  f.host.applyEvent({ agentId: "lead", lifetime: L, kind: "turn-start", firedAtUs: AT + 1 });
+  await f.host.applyEvent({ agentId: "lead", lifetime: L, kind: "turn-start", firedAtUs: AT + 1 });
   await f.tick();
   const lead = f.calls[1].body.agents.find((r) => r.agentId === "lead");
   assert.deepEqual([f.calls[1].body.kind, lead.turn.open, lead.turn.startedAtUs, lead.turn.ageMs], ["changes", true, AT + 1, 2499]);
@@ -126,7 +126,7 @@ test("B6: an open turn's age is taken on the sender's clock when the body is bui
 test("initial, 59999 and 60000 quiet snapshots use boot epochs and changes cannot postpone them", async (t) => {
   const f = await fixture(t); await f.tick(); f.time(59_999); await f.tick(); assert.equal(f.calls.length, 1);
   f.time(60_000); await f.tick(); assert.equal(f.calls[1].body.kind, "snapshot");
-  f.time(119_999); f.host.applyEvent({ agentId: "lead", lifetime: L, kind: "turn-start", firedAtUs: AT + 1 });
+  f.time(119_999); await f.host.applyEvent({ agentId: "lead", lifetime: L, kind: "turn-start", firedAtUs: AT + 1 });
   await f.tick(); assert.equal(f.calls[2].body.kind, "changes");
   f.time(120_000); await f.tick(); assert.equal(f.calls[3].body.kind, "snapshot");
   assert.deepEqual(f.calls.map((r) => r.body.publication), [1, 2, 3, 4]);
@@ -153,7 +153,7 @@ test("slow A does not block B and all target bodies share the publisher counter"
     f.calls.push({ url, options, body: JSON.parse(options.body) }); return url.includes("slow") ? held.promise : response(); } });
   f.services({ a: target({ endpoint: "http://slow.invalid/api/v1" }), b: target({ endpoint: "http://fast.invalid/mcp/sse" }) });
   await f.tick(); assert.deepEqual(f.calls.map((r) => r.body.publication), [1, 2]);
-  f.host.applyEvent({ agentId: "lead", lifetime: L, kind: "turn-start", firedAtUs: AT + 1 }); await f.tick();
+  await f.host.applyEvent({ agentId: "lead", lifetime: L, kind: "turn-start", firedAtUs: AT + 1 }); await f.tick();
   assert.equal(f.calls.length, 3); assert.match(f.calls[2].url, /fast/); assert.equal(f.calls[2].body.kind, "changes");
   assert.equal(f.calls[2].body.publication, 3); held.resolve(response()); await flush(); await f.tick();
   assert.match(f.calls[3].url, /slow/); assert.equal(f.calls[3].body.kind, "changes");
@@ -245,13 +245,13 @@ test("failed changes drop without retry queue and next tick computes a new body 
   let answer = response();
   const f = await fixture(t, { fetchImpl: async (url, options) => { f.calls.push({ url, options, body: JSON.parse(options.body) });
     if (answer instanceof Error) throw answer; return answer; } });
-  await f.tick(); f.host.applyEvent({ agentId: "lead", lifetime: L, kind: "turn-start", firedAtUs: AT + 1 });
+  await f.tick(); await f.host.applyEvent({ agentId: "lead", lifetime: L, kind: "turn-start", firedAtUs: AT + 1 });
   for (const fail of [response(503), new Error("secret-transport")]) {
     answer = fail; await f.tick(); const last = f.calls.at(-1); const count = f.calls.length;
     await flush(); await flush(); assert.equal(f.calls.length, count, "no automatic replay");
     answer = response(); await f.tick(); assert.equal(f.calls.at(-1).body.publication, last.body.publication + 1);
     assert.equal(f.calls.at(-1).body.kind, "changes");
-    f.host.applyEvent({ agentId: "lead", lifetime: L, kind: "turn-end", firedAtUs: AT + count + 10 });
+    await f.host.applyEvent({ agentId: "lead", lifetime: L, kind: "turn-end", firedAtUs: AT + count + 10 });
   }
   assert.doesNotMatch(f.reports.join(" "), /secret-transport/);
 });
@@ -261,9 +261,9 @@ test("unproven success and unavailable do not renew a quiet epoch, and failed bo
   const f = await fixture(t, { fetchImpl: async (url, options) => {
     f.calls.push({ url, options, body: JSON.parse(options.body) }); return answer; } });
   await f.tick();
-  f.host.applyEvent({ agentId: "lead", lifetime: L, kind: "turn-start", firedAtUs: AT + 1 });
+  await f.host.applyEvent({ agentId: "lead", lifetime: L, kind: "turn-start", firedAtUs: AT + 1 });
   answer = response(200); await f.tick(); assert.equal(f.calls[1].body.agents[0].state, "working");
-  f.host.applyEvent({ agentId: "lead", lifetime: L, kind: "turn-end", firedAtUs: AT + 2 });
+  await f.host.applyEvent({ agentId: "lead", lifetime: L, kind: "turn-end", firedAtUs: AT + 2 });
   answer = response(); await f.tick(); assert.equal(f.calls[2].body.agents[0].state, "idle", "fresh observation, not queued working body");
   assert.equal(f.calls[2].body.publication, 3);
   f.time(60_000); answer = response(202); await f.tick(); assert.equal(f.calls[3].body.kind, "snapshot");

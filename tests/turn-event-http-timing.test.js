@@ -17,7 +17,7 @@ function fixture() {
   const timing = new TurnEventTiming({ now: () => now, loop });
   const receiver = new AgentTurnEvents({ instance: event.instance, host: {
     refresh() { now += 3; },
-    applyEvent({ lifetime }, { guard }) { guard(); assert.equal(lifetime, event.lifetime); applied++; now += 7;
+    applyEvent({ lifetime }, { guard, refresh }) { guard(); refresh(); assert.equal(lifetime, event.lifetime); applied++; now += 7;
       return { applied: true, reason: 'current:first' }; },
   }, onApplied: () => { now += 4; } });
   let current = receiver;
@@ -66,7 +66,7 @@ test('health reports bounded phase timing and OS-side finish without claiming cl
   const before = await health();
   assert.deepEqual(before.eventLoopDelay, empty);
   assert.deepEqual(before.phases, {
-    ingressMs: sample(2), commitToResultMs: sample(14), refreshMs: sample(3), admitAndPersistMs: sample(7), replyFinishMs: empty,
+    ingressMs: sample(2), commitToResultMs: sample(14), refreshMs: sample(3), admitAndPersistMs: sample(10), replyFinishMs: empty,
   });
   turn.finishAfter(5);
   turn.finishAfter(99); // A second signal cannot add a second receipt.

@@ -237,7 +237,7 @@ for (const harness of ['hermes', 'codex']) test(`${harness} is not a supported s
 test('an applied ordinary turn-end is not native startup proof and leaves the stop set', async t => {
   const f = await fixture(t); f.capture(); f.record();
   const events = new AgentTurnEvents({ host: f.managed, instance: 'managed', residents: f.residents });
-  const end = events.receive('fixture', { instance: 'residents', lifetime: LIFETIME, kind: 'turn-end', firedAtUs: WRITTEN + 1000 });
+  const end = await events.receive('fixture', { instance: 'residents', lifetime: LIFETIME, kind: 'turn-end', firedAtUs: WRITTEN + 1000 });
   assert.equal(end.status, 200); assert.equal(end.body.applied, true);
   assert.equal(f.stopped(), true);
 });

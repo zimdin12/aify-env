@@ -74,15 +74,15 @@ test("CONTROL: the all-in-one host keeps its single-instance shape, so the popul
   assert.throws(() => host(home, "default", "both", {}), /not a population/);
 });
 
-test("managed lifetimes of a previous invocation are not adopted by the next managed host (contract item 10)", (t) => {
+test("managed lifetimes of a previous invocation are not adopted by the next managed host (contract item 10)", async (t) => {
   const home = homeWith(t, []);
   const before = host(home, "default", "managed", {});
   before.boot();
   before.startManaged({ agentId: "worker", lifetime: lifetime(9), instance: "default", pid: 99, handle: "p1" });
-  assert.equal(before.applyEvent({ agentId: "worker", lifetime: lifetime(9), kind: "turn-start", firedAtUs: NOW }).applied, true);
+  assert.equal((await before.applyEvent({ agentId: "worker", lifetime: lifetime(9), kind: "turn-start", firedAtUs: NOW })).applied, true);
   const after = host(home, "default", "managed", { 99: running });
   after.boot();
   assert.equal(after.current("worker").lifetime, null);
-  assert.deepEqual(after.applyEvent({ agentId: "worker", lifetime: lifetime(9), kind: "turn-end", firedAtUs: NOW + 1 }),
+  assert.deepEqual(await after.applyEvent({ agentId: "worker", lifetime: lifetime(9), kind: "turn-end", firedAtUs: NOW + 1 }),
     { applied: false, reason: "not-current", lifetime: undefined });
 });

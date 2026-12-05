@@ -42,16 +42,16 @@ test("the process registry says so when a process is added or removed, and not f
   assert.doesNotThrow(() => throwing.add({ service: "s", pid: 1 }), "a notice never fails the record");
 });
 
-test("the turn receiver says so for an applied event, and not for a refused one", () => {
+test("the turn receiver says so for an applied event, and not for a refused one", async () => {
   let told = 0;
   let applied = true;
   const host = { refresh() {}, applyEvent: () => ({ applied, reason: applied ? "applied" : "stale" }) };
   const events = new AgentTurnEvents({ host, instance: "own", onApplied: () => { told += 1; } });
-  assert.equal(events.receive("lead", { kind: "turn-start", instance: "own" }).status, 200);
+  assert.equal((await events.receive("lead", { kind: "turn-start", instance: "own" })).status, 200);
   assert.equal(told, 1);
   applied = false;
-  assert.equal(events.receive("lead", { kind: "turn-end", instance: "own" }).status, 409);
-  assert.equal(events.receive("lead", { kind: "turn-end", instance: "someone-else" }).status, 409);
+  assert.equal((await events.receive("lead", { kind: "turn-end", instance: "own" })).status, 409);
+  assert.equal((await events.receive("lead", { kind: "turn-end", instance: "someone-else" })).status, 409);
   assert.equal(told, 1, "a refused event changed nothing to publish");
 });
 

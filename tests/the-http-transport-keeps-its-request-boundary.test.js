@@ -62,7 +62,7 @@ test("fresh dependencies deliver unavailable then successful real turn receiver 
   const applied = [];
   const receiver = new AgentTurnEvents({ instance: "default", host: {
     refresh() { order.push("refresh"); },
-    applyEvent(event) { applied.push(event); return { applied: true, reason: "current:first" }; },
+    applyEvent(event, { refresh }) { refresh(); applied.push(event); return { applied: true, reason: "current:first" }; },
   } });
   let current;
   const callback = await transport({ runner: {}, traffic: io,

@@ -54,9 +54,9 @@ class PublicationCapture {
       handle: `fixture-handle-${n}`, cwd: 'C:/fixture/work',
       definition: { storeId: 'fixture-store', incarnation: 1, revision: 1 } });
   }
-  turn(kind, lifetime = token(1), futureUs = 0) {
+  async turn(kind, lifetime = token(1), futureUs = 0) {
     this.now += 1;
-    const result = this.host.applyEvent({ agentId: 'alpha', lifetime, kind, firedAtUs: this.now * 1000 + futureUs });
+    const result = await this.host.applyEvent({ agentId: 'alpha', lifetime, kind, firedAtUs: this.now * 1000 + futureUs });
     assert.equal(result.applied, true, `${kind}: ${result.reason}`);
   }
   async capture(name) {
@@ -82,10 +82,10 @@ export async function captureAgentStatePublications() {
     await f.capture('cold');
     f.start(1); await f.capture('idle');
     f.fault = 'definition-unknown'; await f.capture('definition-unknown'); f.fault = '';
-    f.turn('turn-start'); await f.capture('working');
-    f.turn('blocked'); await f.capture('blocked');
-    f.turn('unblocked'); await f.capture('unblocked');
-    f.turn('turn-end'); await f.capture('closed-turn');
+    await f.turn('turn-start'); await f.capture('working');
+    await f.turn('blocked'); await f.capture('blocked');
+    await f.turn('unblocked'); await f.capture('unblocked');
+    await f.turn('turn-end'); await f.capture('closed-turn');
     f.screen = { handle: 'fixture-handle-1', lifetime: token(1), state: 'shell', rule: 'fixture-shell' }; await f.capture('shell');
     f.screen = { handle: 'fixture-handle-1', lifetime: token(1), state: 'working', rule: 'fixture-working' }; await f.capture('screen-working');
     f.screen = { handle: 'fixture-handle-1', lifetime: token(1), state: 'blocked', rule: 'folder-trust' }; await f.capture('screen-rule');
@@ -93,7 +93,7 @@ export async function captureAgentStatePublications() {
     f.screen = null; f.roots = ['C:/fixture/other']; await f.capture('outside-roots'); f.roots = [];
     for (const fault of ['stops', 'definitions', 'launchers']) { f.fault = fault; await f.capture(`unavailable-${fault}`); }
     f.fault = ''; f.now += 60_000; await f.capture('periodic-snapshot');
-    f.turn('turn-start', token(1), 1_000_000); await f.capture('future-turn-age');
+    await f.turn('turn-start', token(1), 1_000_000); await f.capture('future-turn-age');
     f.host.endManaged(token(1)); f.start(2); await f.capture('replacement');
     f.host.endManaged(token(2)); await f.capture('ended');
     f.definitions = f.definitions.filter(row => row.id !== 'alpha'); await f.capture('cold-row-withdrawal');
@@ -111,10 +111,10 @@ export async function captureAgentStatePublications() {
     resident.answer = { alive: true, createdAtUs: record.writtenAtUs - 1000, commandLine: 'bash C:/fixture/codex-aify' };
     await resident.capture('turn-unknown');
     resident.now += 1;
-    assert.equal(resident.host.applyEvent({ agentId: 'resident', lifetime: token(3), kind: 'turn-start', firedAtUs: resident.now * 1000 }).applied, true);
+    assert.equal((await resident.host.applyEvent({ agentId: 'resident', lifetime: token(3), kind: 'turn-start', firedAtUs: resident.now * 1000 })).applied, true);
     await resident.capture('working');
     resident.now += 1;
-    assert.equal(resident.host.applyEvent({ agentId: 'resident', lifetime: token(3), kind: 'turn-end', firedAtUs: resident.now * 1000 }).applied, true);
+    assert.equal((await resident.host.applyEvent({ agentId: 'resident', lifetime: token(3), kind: 'turn-end', firedAtUs: resident.now * 1000 })).applied, true);
     await resident.capture('closed-turn'); fixtures.push(...resident.posts);
   } finally { resident.close(); }
   const metadata = new PublicationCapture('metadata', 'managed', { build: 'invalid build', reportEveryMs: 500 });
@@ -122,7 +122,7 @@ export async function captureAgentStatePublications() {
   finally { metadata.close(); }
   const peer = new PublicationCapture('peer', 'all', { generation: 8 });
   try {
-    peer.start(4); peer.turn('turn-start', token(4)); await peer.capture('live');
+    peer.start(4); await peer.turn('turn-start', token(4)); await peer.capture('live');
     const record = { agentId: 'invalid', lifetime: token(5), instance: 'peer', harness: 'codex', pid: 4105,
       launcher: 'C:/fixture/codex-aify', writtenAtUs: BASE_MS * 1000 - 1000 };
     fs.mkdirSync(path.join(peer.home, 'residents'));

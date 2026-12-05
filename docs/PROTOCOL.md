@@ -64,7 +64,9 @@ invented.
 `turnEventTiming` reports local, cumulative `{samples, meanMs, maxMs}` since boot, with null durations
 until the first sample. `phases.ingressMs` runs from the handler's entry to decoded turn dispatch;
 `commitToResultMs` covers dispatch to an answer, including `refreshMs` and `admitAndPersistMs` when
-those steps run. A refused turn may never reach a write. `replyFinishMs` ends when Node finishes
+those steps run. Admit/persist time includes waiting for the host's preceding turn write and any
+retry waits; refresh can be sampled again on retry. A refused turn may never reach a write.
+`replyFinishMs` ends when Node finishes
 handing the response to the OS, not when the client receives it. An unfinished response adds no finish
 sample. `eventLoopDelay` is process-wide. The read includes no agent IDs, events or payloads and does
 not change turn ordering or admission.

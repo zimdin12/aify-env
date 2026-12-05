@@ -34,13 +34,13 @@ const probeOf = (answers) => (pids) => new Map(pids.map((pid) => [pid, answers[p
 const host = (home, answers, nowUs = () => NOW) => new AgentStateHost({ aifyHome: home, instance: "default", probe: probeOf(answers), nowUs });
 const word = (state) => [state.state, state.stateCause];
 
-test("FIRST ADOPTION WITH NO STORED TURN reads unknown, not idle, until its next hook (C3, the held gate)", () => {
+test("FIRST ADOPTION WITH NO STORED TURN reads unknown, not idle, until its next hook (C3, the held gate)", async () => {
   const h = host(homeWith([record(L1, 41)]), { 41: running(WRITTEN - 5) });
   h.boot();
   assert.deepEqual(word(h.current("lead", RESIDENT)), ["unknown", "turn-unknown"]);
-  assert.equal(h.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-start", firedAtUs: NOW - 10 }).applied, true);
+  assert.equal((await h.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-start", firedAtUs: NOW - 10 })).applied, true);
   assert.deepEqual(word(h.current("lead", RESIDENT)), ["working", "turn-open"], "its first hook makes the turn known");
-  h.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-end", firedAtUs: NOW - 5 });
+  await h.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-end", firedAtUs: NOW - 5 });
   assert.deepEqual(word(h.current("lead", RESIDENT)), ["idle", "at-prompt"], "control: a known closed turn is idle");
 });
 
@@ -87,7 +87,7 @@ test("A RETAINED TURN IS STRICT: busy until 1800 s from its original start, neve
   assert.equal(past.current("lead", RESIDENT).busy, false, "past it, though its last event is recent");
 });
 
-test("P-1 RESIDENT AND MANAGED verified quiet turns hold until an admitted end or lifetime exit", (t) => {
+test("P-1 RESIDENT AND MANAGED verified quiet turns hold until an admitted end or lifetime exit", async (t) => {
   for (const mode of ["resident", "managed"]) {
     const home = homeWith(mode === "resident" ? [record(L1, 41)] : []);
     t.after(() => fs.rmSync(home, { recursive: true, force: true }));
@@ -99,7 +99,7 @@ test("P-1 RESIDENT AND MANAGED verified quiet turns hold until an admitted end o
     if (mode === "managed") h.startManaged({ agentId: "lead", lifetime: L1, instance: "default", pid: 41, handle: "fixture" });
     assert.equal(h.current("lead", given).process.verified, "yes", `${mode}: selected lifetime is verified`);
     const startedAtUs = NOW - 10;
-    assert.equal(h.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-start", firedAtUs: startedAtUs }).applied, true);
+    assert.equal((await h.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-start", firedAtUs: startedAtUs })).applied, true);
     for (const elapsedUs of [1_800_001_000, 3_600_000_000, 43_200_000_000, 2_592_000_000_000]) {
       now = startedAtUs + elapsedUs;
       h.refresh();
@@ -110,12 +110,12 @@ test("P-1 RESIDENT AND MANAGED verified quiet turns hold until an admitted end o
       assert.equal(row.turn.startedAtUs, startedAtUs);
       assert.equal(row.turn.lastEventAtUs, startedAtUs, "no renewal or synthetic hook");
     }
-    assert.equal(h.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-end", firedAtUs: now }).applied, true);
+    assert.equal((await h.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-end", firedAtUs: now })).applied, true);
     const ended = h.current("lead", given);
     assert.equal(ended.busy, false);
     assert.deepEqual(word(ended), ["idle", "at-prompt"]);
     assert.deepEqual(ended.turn.busyIf, { strict: false, verifiedRenewal: false });
-    assert.equal(h.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-start", firedAtUs: now + 1 }).applied, true);
+    assert.equal((await h.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-start", firedAtUs: now + 1 })).applied, true);
     now += 43_200_000_000;
     assert.equal(h.current("lead", given).busy, true);
     if (mode === "managed") h.endManaged(L1);
@@ -127,15 +127,15 @@ test("P-1 RESIDENT AND MANAGED verified quiet turns hold until an admitted end o
   }
 });
 
-test("P-1 RESTART keeps an old blocked turn without changing its event anchors", (t) => {
+test("P-1 RESTART keeps an old blocked turn without changing its event anchors", async (t) => {
   const home = homeWith([record(L1, 41)]);
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   let now = NOW;
   const answers = { 41: running(WRITTEN - 5) };
   const first = host(home, answers, () => now);
   first.boot();
-  assert.equal(first.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-start", firedAtUs: NOW - 10 }).applied, true);
-  assert.equal(first.applyEvent({ agentId: "lead", lifetime: L1, kind: "blocked", firedAtUs: NOW - 5 }).applied, true);
+  assert.equal((await first.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-start", firedAtUs: NOW - 10 })).applied, true);
+  assert.equal((await first.applyEvent({ agentId: "lead", lifetime: L1, kind: "blocked", firedAtUs: NOW - 5 })).applied, true);
   const stored = fs.readFileSync(turnsFile(home, "default"));
   now += 43_200_000_000;
   const restarted = host(home, answers, () => now);
@@ -150,14 +150,14 @@ test("P-1 RESTART keeps an old blocked turn without changing its event anchors",
   assert.deepEqual(fs.readFileSync(turnsFile(home, "default")), stored, "restart must not manufacture a renewal");
 });
 
-test("P-1 CURRENT VERIFICATION loss selects strict fallback, then recovery restores the same open turn", (t) => {
+test("P-1 CURRENT VERIFICATION loss selects strict fallback, then recovery restores the same open turn", async (t) => {
   const home = homeWith([record(L1, 41)]);
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   let now = NOW;
   const answers = { 41: running(WRITTEN - 5) };
   const h = host(home, answers, () => now);
   h.boot();
-  assert.equal(h.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-start", firedAtUs: NOW - 10 }).applied, true);
+  assert.equal((await h.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-start", firedAtUs: NOW - 10 })).applied, true);
   now += 43_200_000_000;
   assert.equal(h.current("lead", RESIDENT).process.verified, "yes");
   assert.equal(h.current("lead", RESIDENT).busy, true);
@@ -179,7 +179,7 @@ test("P-1 CURRENT VERIFICATION loss selects strict fallback, then recovery resto
   assert.equal(recovered.turn.lastEventAtUs, NOW - 10);
 });
 
-test("P-1 ENUMERATION UNCERTAINTY cannot verify a retained managed current entry", (t) => {
+test("P-1 ENUMERATION UNCERTAINTY cannot verify a retained managed current entry", async (t) => {
   const home = homeWith([]);
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   let now = NOW;
@@ -187,7 +187,7 @@ test("P-1 ENUMERATION UNCERTAINTY cannot verify a retained managed current entry
   const given = { ...RESIDENT, mode: "managed" };
   h.boot();
   h.startManaged({ agentId: "lead", lifetime: L1, instance: "default", pid: 41, handle: "fixture" });
-  assert.equal(h.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-start", firedAtUs: NOW - 10 }).applied, true);
+  assert.equal((await h.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-start", firedAtUs: NOW - 10 })).applied, true);
   now += 43_200_000_000;
   assert.equal(h.current("lead", given).busy, true);
   const dir = path.join(home, "residents");
@@ -220,22 +220,22 @@ test("A REUSED PID (created after the record) ends the lifetime and removes its 
   assert.equal(fs.existsSync(path.join(home, "residents", `lead.${L1}.json`)), false);
 });
 
-test("TWO VERIFIED LIFETIMES ARE A CONFLICT: unknown, neither picked, and every event refused (C4)", () => {
+test("TWO VERIFIED LIFETIMES ARE A CONFLICT: unknown, neither picked, and every event refused (C4)", async () => {
   const h = host(homeWith([record(L1, 41), record(L2, 42)]), { 41: running(WRITTEN - 5), 42: running(WRITTEN - 7) });
   h.boot();
   assert.deepEqual(word(h.current("lead", RESIDENT)), ["unknown", "conflict"]);
   assert.equal(h.current("lead", RESIDENT).lifetime, null);
-  assert.deepEqual(h.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-start", firedAtUs: NOW }), { applied: false, reason: "conflict", lifetime: undefined });
+  assert.deepEqual(await h.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-start", firedAtUs: NOW }), { applied: false, reason: "conflict", lifetime: undefined });
 });
 
-test("AN APPLIED EVENT IS DURABLE: a new host on the same home restores it; a refused one writes nothing", () => {
+test("AN APPLIED EVENT IS DURABLE: a new host on the same home restores it; a refused one writes nothing", async () => {
   const home = homeWith([record(L1, 41)]);
   const answers = { 41: running(WRITTEN - 5) };
   const first = host(home, answers);
   first.boot();
-  assert.equal(first.applyEvent({ agentId: "lead", lifetime: "", kind: "turn-start", firedAtUs: NOW }).reason, "unbound");
+  assert.equal((await first.applyEvent({ agentId: "lead", lifetime: "", kind: "turn-start", firedAtUs: NOW })).reason, "unbound");
   assert.equal(fs.existsSync(turnsFile(home, "default")), false, "a refused event wrote nothing");
-  first.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-start", firedAtUs: NOW - 100 });
+  await first.applyEvent({ agentId: "lead", lifetime: L1, kind: "turn-start", firedAtUs: NOW - 100 });
   const second = host(home, answers);
   second.boot();
   assert.deepEqual(word(second.current("lead", RESIDENT)), ["working", "turn-open"]);

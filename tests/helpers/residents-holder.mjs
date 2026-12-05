@@ -47,7 +47,7 @@ if (mode === "role" || mode === "role-on-cue") {
     nowUs: () => Number(firedAtUs) + 1000 });
   const held = await residents.acquire();
   const entered = residents.enter();
-  const applied = entered ? entered.host.applyEvent({ agentId, lifetime, kind: "turn-start", firedAtUs: Number(firedAtUs) },
+  const applied = entered ? await entered.host.applyEvent({ agentId, lifetime, kind: "turn-start", firedAtUs: Number(firedAtUs) },
     { guard: entered.op.guard }) : null;
   entered?.op.done();
   say({ held, generation: residents.report().generation, applied });
