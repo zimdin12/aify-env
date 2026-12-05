@@ -19,7 +19,7 @@ import { BootFixture, deferred } from './fixtures/daemon-boot.mjs';
 const lifetime = '11111111-1111-4111-8111-111111111111';
 const text = '#!/usr/bin/env node\nHARNESS_WRAPPER_VERSION="1"\n';
 
-async function rig(t, { contributor = null, needsSecrets = false, beforeSpawn = () => {}, blockBirth = false } = {}) {
+async function rig(t, { contributor = null, needsSecrets = false, beforeSpawn = () => {}, blockBirth = false, marked = false } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'defined-local-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const launcher = path.join(home, 'claude-aify');
@@ -42,7 +42,9 @@ async function rig(t, { contributor = null, needsSecrets = false, beforeSpawn = 
     action: 'start', requestedBy: 'operator' };
   let roots = [home], listener;
   const entered = deferred(), release = deferred(), births = [], carriers = [], attaches = [], reports = [], frames = [];
-  t.after(() => release.resolve());
+  const readyWait = deferred(), ready = deferred();
+  let exitFact;
+  t.after(() => { release.resolve(); ready.resolve('cancelled'); });
   const runner = {
     instance: () => 'fixture-runner', list: () => births.map(() => ({ id: 'worker', pid: 71 })), screenSightings: () => [],
     async start(spec, { admitSpawn }) {
@@ -53,7 +55,17 @@ async function rig(t, { contributor = null, needsSecrets = false, beforeSpawn = 
       entered.resolve();
       if (blockBirth) await release.promise;
       state.startManaged({ agentId: 'lead', lifetime, instance: 'fixture', handle: 'worker', pid: 71, definition });
-      return { id: 'worker', pid: 71 };
+      return { id: 'worker', pid: 71, ...(marked ? {
+        launcherReady: {
+          get result() {
+            assert.equal(fs.existsSync(path.join(home, 'definitions', '.lock')), false, 'readiness must wait outside the birth lock');
+            readyWait.resolve();
+            return ready.promise;
+          },
+          cancel: () => ready.resolve('cancelled'),
+        },
+        exitFact: () => exitFact,
+      } : {}) };
     },
     subscribe(id, out) { carriers.push(id); listener = out; return () => {}; },
   };
@@ -94,8 +106,13 @@ async function rig(t, { contributor = null, needsSecrets = false, beforeSpawn = 
     sender: { send: (id, chunk) => frames.push([id, chunk]) },
   });
   const sync = new LifecycleSync({ api, lifecycle: ports.lifecycle, machineId: 'fixture-machine', plugin: adapter });
+  function endBeforeReady() {
+    exitFact = { code: 42, stopRequested: false };
+    state.endManaged(lifetime);
+    ready.resolve('ended');
+  }
   return { request, boot, ports, home, definition, definitions, births, entered, release, carriers, attaches, reports, frames,
-    remote: () => sync.pass('fixture-environment'), output: chunk => listener(chunk) };
+    ready, readyWait, endBeforeReady, remote: () => sync.pass('fixture-environment'), output: chunk => listener(chunk) };
 }
 
 for (const registered of [false, true]) test(`a local defined start works with ${registered ? 'a non-comms contributor' : 'an empty registry'}`, async t => {
@@ -130,6 +147,22 @@ for (const registered of [false, true]) test(`a local defined start works with $
   assert.deepEqual(f.carriers, []);
   assert.deepEqual(f.attaches, []);
 });
+
+for (const outcome of ['ready', 'exit']) test(`a local marked birth waits outside the lock and settles on ${outcome}`,
+  { timeout: 5000 }, async t => {
+    const f = await rig(t, { marked: true });
+    const start = f.request();
+    const waited = await Promise.race([f.readyWait.promise.then(() => true), start.then(() => false)]);
+    assert.equal(waited, true, 'the HTTP start settled without asking for readiness');
+    const competing = await f.request();
+    assert.equal(competing.status, 409);
+    assert.equal(f.births.length, 1);
+    if (outcome === 'ready') f.ready.resolve('ready');
+    else f.endBeforeReady();
+    const answer = await start;
+    assert.equal(answer.status, outcome === 'ready' ? 200 : 409);
+    if (outcome === 'exit') assert.match(answer.body.problem, /launcher exited during start \(code 42\)/);
+  });
 
 test('composeDefinedLaunch refuses a named secret without a contributor before any birth', async t => {
   const f = await rig(t, { needsSecrets: true });

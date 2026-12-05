@@ -112,8 +112,12 @@ test('LifecycleSync passes invocation-bound preparation/start callbacks to the g
     reportLifecycleRequest: async () => {} }, machineId: 'm', plugin,
     lifecycle: { execute: async (row, callbacks) => { assert.equal(row, request); assert.ok(callbacks);
       await callbacks.start(await callbacks.buildSpec(agent, row), runLocked); return { status: 'done' }; } } });
-  assert.equal((await sync.pass('e')).outcome, 'synced');
-  assert.deepEqual(seen, [['e', request, agent], ['e', prepared, runLocked]]);
+  const { signal } = new AbortController();
+  assert.equal((await sync.pass('e', { signal })).outcome, 'synced');
+  const [service, spec, admit, wait] = seen[1];
+  assert.deepEqual([seen[0], [service, spec, admit]], [['e', request, agent], ['e', prepared, runLocked]]);
+  assert.equal(wait.signal, signal);
+  assert.equal(typeof wait.onWait, 'function');
 });
 
 test('tracked plugin lifecycle loop supplies its launch adapter callbacks', async () => {
