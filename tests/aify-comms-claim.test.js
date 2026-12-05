@@ -91,7 +91,7 @@ test("backslashes are normalised, so a Windows path matches a forward-slash root
 test("case folding is Windows-only", () => {
   // `C:/Users` and `c:/users` are one directory on Windows and two everywhere else. Folding
   // unconditionally would let `/home/Bob` pass for a root of `/home/bob`.
-  assert.equal(workspaceWithinRoots("c:/users/administrator/x", ROOTS, { windows: true }), true);
+  assert.equal(workspaceWithinRoots("c:/users/user/x", ROOTS, { windows: true }), true);
   assert.equal(workspaceWithinRoots("/home/Bob", ["/home/bob"], { windows: false }), false);
 });
 
