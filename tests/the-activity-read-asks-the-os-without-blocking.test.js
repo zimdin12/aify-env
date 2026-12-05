@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { ProcessProbeCache, probeProcesses } from '../lib/process-probe.mjs';
+import { ActivityRetirement } from '../lib/plugins/aify-dashboard/activity-retirement.mjs';
 import { reclamationFixture, commit } from './_activity-reclamation-fixture.mjs';
 import { prerequisite } from './_activity-fixture.mjs';
 
@@ -26,6 +27,36 @@ function syncPowerShells(t) {
 }
 
 const checkpointed = (f, file) => JSON.parse(fs.readFileSync(f.checkpoint)).sources[path.basename(file)] ?? null;
+
+test('a setup failure leaves the owned helper enrolled in cooperative cleanup', { skip: prerequisite }, async t => {
+  const hooks = [];
+  const f = await reclamationFixture({ name: t.name, after: fn => hooks.push(fn) });
+  const failure = new Error('planted after spawn');
+  let launch;
+  try {
+    await assert.rejects(f.owner(owned => { launch = owned; throw failure; }), error => error === failure);
+    assert.ok(launch?.child.pid, 'setup fault reached an owned child');
+    await hooks[0]();
+    assert.equal(launch.child.exitCode, 0, 'the enrolled cleanup must release the owned child after failed setup');
+  } finally {
+    try { await launch?.end(); } // Independent cooperative release even if the enrollment control fails.
+    finally { for (const close of hooks.slice(1)) await close(); }
+  }
+});
+
+test('a raw Linux token is not yet a v2 retirement witness', () => {
+  // Known gap: env #43 owns native Linux reclamation and will change this assertion.
+  const lifetime = '00000000-0000-4000-8000-000000000001';
+  const source = { agentId: 'fixture', instanceId: 'fixture', incarnation: lifetime };
+  const current = { agentId: source.agentId, instance: source.instanceId, lifetime, pid: 41, writtenAtUs: 2000 };
+  let answer = { alive: true, createdAtUs: null, platform: 'linux',
+    startToken: { version: 1, platform: 'linux', bootId: lifetime, pid: current.pid, startTicks: '100' } };
+  const retirement = new ActivityRetirement({ agents: { rawIdentity: () => ({ current, conflict: false, unknown: false }) },
+    probe: pids => { assert.deepEqual(pids, [current.pid]); return new Map([[current.pid, answer]]); } });
+  assert.equal(retirement.observe(source), null, 'env #43: v2 cannot record a native Linux birth token yet');
+  answer = { alive: true, createdAtUs: 1000 };
+  assert.equal(retirement.observe(source)?.createdAtUs, 1000, 'the same bound source can record an epoch witness');
+});
 /** A consumer whose agents port answers from `cache`, as the daemon's does. */
 const throughCache = (f, cache) => () => f.open({ agents: { rawIdentity: id => f.agents.rawIdentity(id),
   processes: (pids, options) => cache.answers(pids, options) } });
