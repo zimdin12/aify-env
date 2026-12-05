@@ -376,10 +376,10 @@ const HOST_CONFIG = readHostConfig({ env: process.env });
 
 const server = createServer(createDaemonHttp({
   runner, traffic, hostConfig: HOST_CONFIG,
+  getTurnEvents: () => boot.agentState?.turnEvents,
   protocolDeps: async () => (
       {
         runner,
-        turnEvents: boot.agentState?.turnEvents,
         gateways: boot.agentState?.gateways,
         modelSelections: boot.agentState?.modelSelections,
         stateHost: boot.agentState?.host ?? null,

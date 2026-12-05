@@ -61,6 +61,14 @@ for the legacy switch and operator recovery path.
 no visibility into what a service does elsewhere, and a number meaning anything wider would be
 invented.
 
+`turnEventTiming` reports local, cumulative `{samples, meanMs, maxMs}` since boot, with null durations
+until the first sample. `phases.ingressMs` runs from the handler's entry to decoded turn dispatch;
+`commitToResultMs` covers dispatch to an answer, including `refreshMs` and `admitAndPersistMs` when
+those steps run. A refused turn may never reach a write. `replyFinishMs` ends when Node finishes
+handing the response to the OS, not when the client receives it. An unfinished response adds no finish
+sample. `eventLoopDelay` is process-wide. The read includes no agent IDs, events or payloads and does
+not change turn ordering or admission.
+
 `serviceContacts` carries `{name, endpoint, channel, at, ok, error}` from work this daemon already did.
 `at` is the attempt time in milliseconds since epoch. An older attempt is history, not a fresh health
 probe. Match name and endpoint to the current registration. Use `aify-env doctor` for a direct probe.
