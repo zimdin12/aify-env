@@ -15,7 +15,8 @@ const gone = pid => { try { process.kill(pid, 0); return false; } catch (e) { as
 test('production plugin declares and ACKs reclaimed tail before removing a source with a real async hook still at writeSync', { skip: prerequisite }, async t => {
   let cleanup = async () => {};
   t.after(async () => cleanup()); // Runs before fixture root teardown.
-  const f = await reclamationFixture(t), lifetime = randomUUID(), instance = 'reclamation-instance';
+  // This test starts its own Bash owner, outside the fixture's scripted process map.
+  const f = await reclamationFixture(t, { processes: probeProcesses }), lifetime = randomUUID(), instance = 'reclamation-instance';
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (/^(AIFY_|HERDR_|COMMS_|AGENT_STATE_)/i.test(k) || ['NODE_OPTIONS', 'HERMES_SESSION_ID'].includes(k.toUpperCase())) delete env[k];
   Object.assign(env, { ACTIVITY_LIFETIME_BOX: f.root.replaceAll('\\', '/'), AIFY_FILE_ACTIVITY: '1', AIFY_AGENT_ID: 'agent-1',
