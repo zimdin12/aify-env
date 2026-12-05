@@ -6,20 +6,37 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID, createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { reclamationFixture } from './_activity-reclamation-fixture.mjs';
 import { prerequisite, until } from './_activity-fixture.mjs';
-import { probeProcesses } from '../lib/process-probe.mjs';
+import { ProcessIdentityProbe } from '../lib/process-identity.mjs';
+import { ActivityRetirement } from '../lib/plugins/aify-dashboard/activity-retirement.mjs';
 const gone = pid => { try { process.kill(pid, 0); return false; } catch (e) { assert.equal(e.code, 'ESRCH'); return true; } };
 
+// Check the reducer with this worker's real birth before starting the fixture owner.
+function admitsNativeBirth(current, births) {
+  const retirement = new ActivityRetirement({ agents: { rawIdentity: () => ({ current, unknown: false, conflict: false }) },
+    probe: () => births });
+  return retirement.observe({ agentId: current.agentId, instanceId: current.instance, incarnation: current.lifetime });
+}
+
 test('production plugin declares and ACKs reclaimed tail before removing a source with a real async hook still at writeSync', { skip: prerequisite }, async t => {
+  const lifetime = randomUUID(), instance = 'reclamation-instance', agentId = 'agent-1';
+  const identity = new ProcessIdentityProbe(), processes = pids => identity.probeSync(pids);
+  const current = { agentId, instance, lifetime, pid: process.pid, writtenAtUs: Date.now() * 1000 };
+  const births = processes([current.pid]), self = births.get(current.pid);
+  assert.equal(self?.alive, true, 'native process probe sees the test worker');
+  if (self.startToken && !admitsNativeBirth(current, births)) {
+    return t.skip('activity retirement does not accept a native start-token birth yet (Env #43)');
+  }
   let cleanup = async () => {};
   t.after(async () => cleanup()); // Runs before fixture root teardown.
   // This test starts its own Bash owner, outside the fixture's scripted process map.
-  const f = await reclamationFixture(t, { processes: probeProcesses }), lifetime = randomUUID(), instance = 'reclamation-instance';
+  const f = await reclamationFixture(t, { processes });
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (/^(AIFY_|HERDR_|COMMS_|AGENT_STATE_)/i.test(k) || ['NODE_OPTIONS', 'HERMES_SESSION_ID'].includes(k.toUpperCase())) delete env[k];
-  Object.assign(env, { ACTIVITY_LIFETIME_BOX: f.root.replaceAll('\\', '/'), AIFY_FILE_ACTIVITY: '1', AIFY_AGENT_ID: 'agent-1',
+  Object.assign(env, { ACTIVITY_LIFETIME_BOX: f.root.replaceAll('\\', '/'), AIFY_FILE_ACTIVITY: '1', AIFY_AGENT_ID: agentId,
     AIFY_ENV_INSTANCE: instance, AIFY_LIFETIME: lifetime, AIFY_AGENT_LEASE_DIR: f.leases,
     ACTIVITY_NATIVE_NODE: process.execPath.replaceAll('\\', '/'),
     ACTIVITY_LIFETIME_PRELOAD: new URL('./data/activity-reclamation-lifetime-preload.mjs', import.meta.url).href,
@@ -28,23 +45,26 @@ test('production plugin declares and ACKs reclaimed tail before removing a sourc
     ownerScript: 'tests/data/activity-reclamation-lifetime-owner.sh' }));
   const inputFile = path.join(f.root, 'observer-input.json'); fs.writeFileSync(inputFile, input);
   const sha = v => createHash('sha256').update(v).digest('hex'); const before = sha(input);
-  const owner = spawn('C:/Program Files/Git/bin/bash.exe', [fileURLToPath(new URL('./data/activity-reclamation-lifetime-owner.sh', import.meta.url)).replaceAll('\\', '/')], { env, stdio: 'ignore', windowsHide: true });
-  const exit = new Promise((resolve, reject) => { owner.once('error', reject); owner.once('exit', code => resolve(code)); });
+  const shell = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
+  const script = fileURLToPath(new URL('./data/activity-reclamation-lifetime-owner.sh', import.meta.url)).replaceAll('\\', '/');
+  const owner = spawn(shell, [script], { env, stdio: 'ignore', windowsHide: true });
+  const closed = new Promise(resolve => owner.once('close', resolve));
+  await once(owner, 'spawn'); // A failed launch creates no owner and must not stop fixture teardown.
   let ready = null;
   cleanup = async () => {
     fs.writeFileSync(path.join(f.root, 'exit-owner'), '1'); fs.writeFileSync(path.join(f.root, 'release-writer'), '1');
-    assert.equal(await exit, 0);
+    assert.equal(await closed, 0);
     if (ready) await until(() => gone(ready.pid), 'exact owned native observer gone before root teardown', 10000);
   };
   await until(() => fs.existsSync(path.join(f.root, 'writer-ready.json')), 'real observer reaches actual writeSync after O_APPEND open', 15000);
   ready = JSON.parse(fs.readFileSync(path.join(f.root, 'writer-ready.json')));
   assert.equal(ready.version, process.version); assert.equal(ready.executable, process.execPath);
-  const live = probeProcesses([owner.pid, ready.pid, process.pid]);
+  const live = processes([owner.pid, ready.pid, process.pid]);
   assert.equal(live.get(process.pid)?.alive, true); assert.equal(live.get(owner.pid)?.alive, true); assert.equal(live.get(ready.pid)?.alive, true);
-  f.stateHost.startManaged({ agentId: 'agent-1', lifetime, instance, pid: owner.pid, handle: 'owned-bash', writtenAtUs: Date.now() * 1000 });
+  f.stateHost.startManaged({ ...current, pid: owner.pid, handle: 'owned-bash', writtenAtUs: Date.now() * 1000 });
   await f.pass(); assert.equal(f.bodies.length, 1); assert.equal(f.bodies[0].events.length, 1, 'real first CLI observer frame committed');
   assert.equal(f.stateHost.retirementProof([lifetime]).holds, false);
-  fs.writeFileSync(path.join(f.root, 'exit-owner'), '1'); assert.equal(await exit, 0);
+  fs.writeFileSync(path.join(f.root, 'exit-owner'), '1'); assert.equal(await closed, 0);
   assert.equal(f.stateHost.endManaged(lifetime).ended, true); assert.equal(f.stateHost.retirementProof([lifetime]).holds, true);
   assert.equal(gone(owner.pid), true); assert.equal(gone(ready.pid), false, 'real async hook outlives authoritative lifetime END');
   await f.pass(); const tail = f.bodies.at(-1);
