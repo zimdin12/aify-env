@@ -8,17 +8,22 @@ import { test } from 'node:test';
 import { InstallChain, installCommand, parseChainArgs } from '../lib/install-chain.mjs';
 import { CredentialInstallFixture, KEY, PEER_REQUIRED, ROOT } from './fixtures/install-credentials.mjs';
 
+// Exercise the real credential and registry owners without exposing any daemon entry.
+function writeFixtureOwner(file) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `import {pathToFileURL} from 'node:url'; import path from 'node:path';
+const [kind,...args]=process.argv.slice(2); if(!['credential','registry'].includes(kind))throw Error('refused command');
+const file=path.join(${JSON.stringify(ROOT)},'bin','aify-env-'+kind+'.mjs'); process.argv=[process.execPath,file,...args]; await import(pathToFileURL(file).href);\n`);
+}
+
 for (const mode of ['keyless', 'required-missing', 'required-wrong', 'required-valid', 'required-malformed']) {
   test(`real connect ${mode}: only admitted credentials can publish the private registry`, { skip: PEER_REQUIRED, timeout: 30000 }, async t => {
     const f = await CredentialInstallFixture.create(t, { required: mode !== 'keyless', status: 200 });
     f.registrationProbes = mode !== 'keyless';
     const { connect, aifyEnvTools } = await import(pathToFileURL(path.join(f.wrapperRoot, 'lib/connect.mjs')).href);
     const { channelPolicyReadiness } = await import(pathToFileURL(path.join(f.wrapperRoot, 'lib/channel-install.mjs')).href);
-    // Only these two subcommands are exposed. This dispatcher cannot run or import the daemon entry.
     const owner = path.join(f.home, 'owner.mjs');
-    fs.writeFileSync(owner, `import {pathToFileURL} from 'node:url'; import path from 'node:path';
-const [kind,...args]=process.argv.slice(2); if(!['credential','registry'].includes(kind))throw Error('refused command');
-const file=path.join(${JSON.stringify(ROOT)},'bin','aify-env-'+kind+'.mjs'); process.argv=[process.execPath,file,...args]; await import(pathToFileURL(file).href);\n`);
+    writeFixtureOwner(owner);
     const env = f.environment();
     const value = mode === 'required-valid' ? KEY : mode === 'required-wrong' ? 'wrong-fixture-key' : mode === 'required-malformed' ? 'bad\nkey' : undefined;
     const lines = [], trace = [];
@@ -94,7 +99,6 @@ export function channelPolicyReadiness({clients,env}) { fs.writeFileSync(${JSON.
 
 test('actual entry prepares only the owner action after a controlled terminal yes, rereads and continues', { skip: PEER_REQUIRED, timeout: 30000 }, async t => {
   const f = await CredentialInstallFixture.create(t, { required: false });
-  f.spec.name = 'fixture-service';
   const marker = path.join(f.home, 'prepared.json'), seen = path.join(f.home, 'reads.json');
   const prepare = path.join(f.home, 'policy-only.mjs');
   fs.writeFileSync(prepare, `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(marker)},JSON.stringify({args:process.argv.slice(2),home:process.env.HOME}));\n`);
@@ -103,7 +107,7 @@ test('actual entry prepares only the owner action after a controlled terminal ye
 export function channelPolicyReadiness({clients,env}) { const p=${JSON.stringify(seen)};const n=fs.existsSync(p)?JSON.parse(fs.readFileSync(p)):0;fs.writeFileSync(p,JSON.stringify(n+1));return fs.existsSync(${JSON.stringify(marker)})?{state:'ready',command:null,reason:'prepared'}:${JSON.stringify({ state: 'needs-action', command: action, reason: 'fixture absent' })}; }\n`);
   // A fixture connect marks its own publication. Real connect admission is covered in the cases above.
   fs.writeFileSync(path.join(f.wrapperRoot, 'bin/aify-wrapper-connect.mjs'), `import fs from 'node:fs';import path from 'node:path';
-const a=process.argv.slice(2),r=a[a.indexOf('--registry')+1],o=a[a.indexOf('--report-file')+1];fs.mkdirSync(path.dirname(r),{recursive:true});fs.writeFileSync(r,JSON.stringify({version:1,services:{'fixture-service':{endpoint:a[1]}}}));fs.writeFileSync(o,JSON.stringify({installed:[]}));\n`);
+const a=process.argv.slice(2),r=a[a.indexOf('--registry')+1],o=a[a.indexOf('--report-file')+1];fs.mkdirSync(path.dirname(r),{recursive:true});fs.writeFileSync(r,JSON.stringify({version:1,services:{[a[0]]:{endpoint:a[1]}}}));fs.writeFileSync(o,JSON.stringify({installed:[]}));\n`);
   const answers = path.join(f.home, 'answers'), terminalOut = path.join(f.home, 'terminal-out');
   fs.writeFileSync(answers, 'yes\n');
   const preload = path.join(f.home, 'controlled-terminal.mjs');
@@ -142,8 +146,8 @@ if (process.argv[1].endsWith('aify-env-install.mjs')) {
 `);
   const result = await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['--import', pathToFileURL(preload).href, path.join(ROOT, 'bin/aify-env-install.mjs'),
-      '--connect', `fixture-service=${f.endpoint}`, '--client', 'claude'],
-    { env: f.prepareGuidedWrapper(), cwd: f.home, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 });
+      '--connect', `aify-comms=${f.endpoint}`, '--client', 'claude'],
+    { env: f.prepareGuidedWrapper({ render: true }), cwd: f.home, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 });
     let out = '', err = '';
     child.stdout.on('data', b => out += b); child.stderr.on('data', b => err += b);
     child.once('error', reject); child.once('close', status => resolve({ status, out, err }));
@@ -154,6 +158,105 @@ if (process.argv[1].endsWith('aify-env-install.mjs')) {
   assert.equal(JSON.parse(fs.readFileSync(seen, 'utf8')), 2, 'preparation must be read back by its owner');
   assert.equal(fs.existsSync(f.registry), true, 'connect continues only after preparation');
   assert.equal(result.out.includes('chain: complete'), true);
+});
+
+async function guided(f, env, service, clients = ['claude']) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [path.join(ROOT, 'bin/aify-env-install.mjs'),
+      '--connect', `${service}=${f.endpoint}`, ...clients.flatMap(client => ['--client', client]), '--no-prompt'],
+    { env, cwd: f.home, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 });
+    let out = '', err = '';
+    child.stdout.on('data', b => out += b); child.stderr.on('data', b => err += b);
+    child.once('error', reject); child.once('close', status => resolve({ status, out, err }));
+  });
+}
+
+function renderEnvironment(f, { render = true } = {}) {
+  // Policy admission is tested above. This fixture must never read or prepare machine channel policy.
+  fs.writeFileSync(path.join(f.wrapperRoot, 'lib/channel-install.mjs'), `import fs from 'node:fs';
+export const channelPolicyReadiness = () => { fs.appendFileSync(${JSON.stringify(path.join(f.home, 'policy-read'))}, 'read\\n');
+  return {state:'ready', reason:'isolated fixture'}; };\n`);
+  const env = f.prepareGuidedWrapper({ render });
+  const modules = path.join(env.npm_config_prefix, ...(process.platform === 'win32' ? [] : ['lib']), 'node_modules');
+  writeFixtureOwner(path.join(modules, 'aify-env', 'bin', 'aify-env.mjs'));
+  const runtime = path.join(f.home, 'runtime-stubs'); fs.mkdirSync(runtime);
+  for (const name of ['claude', 'hermes']) {
+    fs.writeFileSync(path.join(runtime, name), '#!/bin/sh\nexit 99\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(runtime, `${name}.cmd`), '@exit /b 99\n');
+  }
+  return { ...env, PATH: runtime + path.delimiter + env.PATH };
+}
+
+function dashboardSpec(f) {
+  f.spec = { ...f.spec, name: 'aify-dashboard', secrets: [],
+    fixed: { mcpTransport: 'http', sessionInject: { mcp: true } } };
+}
+
+test('dashboard-only guided connect creates a real registry-only Claude launcher', { skip: PEER_REQUIRED, timeout: 60000 }, async t => {
+  const f = await CredentialInstallFixture.create(t, { required: false, probe: false });
+  dashboardSpec(f);
+  const result = await guided(f, renderEnvironment(f), 'aify-dashboard');
+  assert.equal(result.status, 0, result.err + result.out);
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(f.registry)).services), ['aify-dashboard'], 'the real connect committed only Dashboard');
+  const file = path.join(f.home, '.local', 'bin', 'claude-aify');
+  assert.ok(fs.existsSync(file), 'Dashboard-only connect must install a Claude launcher');
+  const launcher = fs.readFileSync(file, 'utf8');
+  const baked = /AIFY_SESSION_HTTP_B64="([A-Za-z0-9+/=]+)"/.exec(launcher)?.[1];
+  assert.ok(baked, 'the actual launcher carries a declared tool');
+  assert.deepEqual(JSON.parse(Buffer.from(baked, 'base64')).map(({ name, endpoint, own }) => ({ name, endpoint, own })),
+    [{ name: 'aify-dashboard', endpoint: f.endpoint, own: false }]);
+  assert.doesNotMatch(result.out, /(?:connect|acquire|assets):? aify-comms/);
+  assert.equal(fs.existsSync(path.join(f.home, '.aify-comms')), false);
+  assert.equal(fs.readFileSync(path.join(f.home, 'policy-read'), 'utf8'), 'read\n', 'selected-client preflight still runs');
+});
+
+for (const declarations of [false, true]) {
+  test(`a generic service ${declarations ? 'with launcher content fails if its renderer is unavailable' : 'without launcher content completes without invoking a renderer'}`,
+    { skip: PEER_REQUIRED, timeout: 60000 }, async t => {
+      const f = await CredentialInstallFixture.create(t, { required: false, probe: false });
+      f.spec = { ...f.spec, name: 'fixture-service', secrets: [], fixed: declarations
+        ? { mcpTransport: 'http', sessionInject: { mcp: true } } : { sessionInject: { mcp: true } } };
+      // Deliberately omit the renderer, as the unchanged ConPTY rig does. Only a source with content may reach it.
+      const result = await guided(f, renderEnvironment(f, { render: false }), 'fixture-service');
+      assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(f.registry)).services), ['fixture-service']);
+      assert.equal(fs.existsSync(path.join(f.home, '.local', 'bin', 'claude-aify')), false);
+      if (declarations) {
+        assert.equal(result.status, 78, result.err + result.out);
+        assert.match(result.err, /install\.sh: .*No such file or directory/);
+        assert.match(result.out, /problem: render claude-aify failed/);
+        assert.doesNotMatch(result.out, /no service declares launcher content/);
+      } else {
+        assert.equal(result.status, 0, 'tool-less connect must complete without running a launcher installer');
+        assert.match(result.out, /claude-aify not rendered \(no service declares launcher content\)/);
+        assert.doesNotMatch(result.err, /install\.sh/);
+      }
+    });
+}
+
+test('a Comms-bound guided launcher keeps its owner when connecting only Dashboard later', { skip: PEER_REQUIRED, timeout: 60000 }, async t => {
+  const f = await CredentialInstallFixture.create(t, { required: false, probe: false });
+  f.spec.secrets = [];
+  const env = renderEnvironment(f);
+  const first = await guided(f, env, 'aify-comms');
+  assert.equal(first.status, 0, first.err + first.out);
+  const file = path.join(f.home, '.local', 'bin', 'claude-aify');
+  assert.ok(fs.existsSync(file), 'explicit Comms still renders');
+  const { readRecords } = await import(pathToFileURL(path.join(f.wrapperRoot, 'lib/render-record.mjs')).href);
+  const pairs = () => readRecords(path.join(path.dirname(f.registry), 'launchers'))[0]?.pairs ?? [];
+  const assertBound = message => {
+    assert.ok(pairs().includes('SERVICE_NAME=aify-comms'), message);
+    assert.ok(pairs().includes(`ENDPOINT=${f.endpoint}`), 'the endpoint remains the one selected by the Comms plan');
+  };
+  assertBound('explicit Comms keeps its coordinating service');
+  assert.equal(fs.readFileSync(path.join(f.home, 'policy-read'), 'utf8'), 'read\n');
+  dashboardSpec(f);
+  const second = await guided(f, env, 'aify-dashboard', ['claude', 'hermes']);
+  assert.equal(second.status, 0, second.err + second.out);
+  assertBound('Dashboard-only connect must not replace a bound launcher');
+  assert.equal(fs.readFileSync(path.join(f.home, 'policy-read'), 'utf8'), 'read\nread\n');
+  assert.match(second.out, /existing claude-aify preserved/);
+  assert.match(second.out, /hermes-aify not rendered \(registry-only rendering supports Claude only\)/);
+  assert.equal(fs.existsSync(path.join(path.dirname(file), 'hermes-aify')), false);
 });
 
 for (const windows of [false, true]) {

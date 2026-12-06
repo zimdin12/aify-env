@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import { ReadStream } from "node:tty";
@@ -107,7 +108,22 @@ async function runChain(plan) {
       return connectRecorded(process.execPath, args, { env, input: stdin ? stdinKey : undefined,
         drop: drop && { name, requested: drop } });
     },
-    render: (client, url, { without }) => runMarked(bash, [path.join(wrapperRoot, "install.sh"), "--client", client, "--endpoint", url, "--registry", registry], { env: envWithout(env, without) }),
+    render: async (client, endpoint, { without }) => {
+      let owner = ["--endpoint", endpoint];
+      if (endpoint === null) {
+        const dest = path.join(home, ".local", "bin");
+        // Connect already refreshes eligible render records. Never replace an existing launcher's mode.
+        try {
+          if (fs.lstatSync(path.join(dest, `${client}-aify`), { throwIfNoEntry: false })) return "preserved";
+          if (!(await registryOnlyContent(wrapperRoot, registry))) return "no-content";
+        } catch (error) {
+          say(`render: cannot decide ${client}-aify (${error.code || error.message})`);
+          return 78;
+        }
+        owner = ["--no-own-service", "--dest", dest];
+      }
+      return runMarked(bash, [path.join(wrapperRoot, "install.sh"), "--client", client, ...owner, "--registry", registry], { env: envWithout(env, without) });
+    },
     registryHash: () => {
       try { return createHash("sha256").update(fs.readFileSync(registry)).digest("hex"); } catch { return "absent"; }
     },
@@ -115,6 +131,24 @@ async function runChain(plan) {
   };
   const { exit } = await new InstallChain(plan, io).run();
   return exit;
+}
+
+/** Ask the pinned renderer's readers what an ownerless Claude launcher would receive. */
+async function registryOnlyContent(root, file) {
+  const load = name => import(pathToFileURL(path.join(root, "lib", name)).href);
+  const { parseRegistry, sessionMcpEntriesFor } = await load("registry.mjs");
+  const parsed = parseRegistry(fs.readFileSync(file, "utf8"));
+  if (!parsed.ok) throw new Error("the committed registry is not usable");
+  const registry = parsed.registry;
+  if (Object.values(registry.services).some(service => service.channel)) {
+    const { selectDeclaredChannel } = await load("channel-selection.mjs");
+    const channel = selectDeclaredChannel(registry, "");
+    // A refused declaration is not an empty registry, even when separate tools are present.
+    if (channel.state !== "declared") throw new Error(channel.problem || "launcher channel selection was not established");
+    return true;
+  }
+  const { sessionHttpServices } = await load("session-http.mjs");
+  return sessionMcpEntriesFor(registry).length > 0 || sessionHttpServices(registry).length > 0;
 }
 
 /** One answer read from the controlling terminal, or null when this process has none (a pipe, a service, mintty). */

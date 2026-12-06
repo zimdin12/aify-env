@@ -266,12 +266,19 @@ test("an installer given by the entry point is used as is; a service without one
   assert.ok(!refused.calls.some((c) => c[0] === "connect"));
 });
 
-test(`only ${LAUNCHER_SERVICE} renders launchers`, async () => {
-  const { io, calls } = host({ present: ["claude"] });
-  const dash = parseChainArgs(["--connect", "aify-dashboard=http://d.test:7000", "--client", "claude", "--secret", "aify-dashboard.credentialRef=/k"]);
-  await new InstallChain(dash, io).run();
-  assert.ok(!calls.some((c) => c[0] === "render"));
-  assert.ok(io.said.some((l) => /no launcher rendered/.test(l)));
+test(`without ${LAUNCHER_SERVICE}, only Claude renders and unsupported launchers are named`, async () => {
+  const { io, calls } = host({ present: ["claude", "hermes"] });
+  io.policyReadiness = () => { calls.push(["policy"]); return { state: "ready" }; };
+  const dash = parseChainArgs(["--connect", "aify-dashboard=http://d.test:7000", "--client", "claude", "--client", "hermes",
+    "--secret", "aify-dashboard.credentialRef=/k"]);
+  const { exit, report } = await new InstallChain(dash, io).run();
+  assert.equal(exit, EXIT_OK);
+  assert.deepEqual(calls.filter(([phase]) => phase === "render"), [["render", "claude", null]]);
+  assert.deepEqual(calls.map(([phase]) => phase).filter(phase => ["policy", "connect", "render"].includes(phase)),
+    ["policy", "connect", "render"]);
+  assert.deepEqual(report.renderSkipped, [{ client: "hermes", reason: "registry-only rendering supports Claude only" }]);
+  assert.ok(io.said.includes("render: hermes-aify not rendered (registry-only rendering supports Claude only)"));
+  assert.ok(io.said.includes("chain: complete with launcher skips"));
 });
 
 test("arguments: keys never in argv, every name checked, usage names the flags", () => {

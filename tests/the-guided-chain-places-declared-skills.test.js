@@ -147,7 +147,7 @@ const file=path.join(${JSON.stringify(ROOT)},'bin','aify-env-registry.mjs'); pro
         return { status: 0, installed: admission === "wrong-path" ? { ...accepted, [ARTIFACT]: "/wrong-package" } : accepted };
       },
       packageAssets: (_name, _url, approved, installed, options) => thenAssets(approved, installed, options),
-      render: () => assert.fail("the toy service does not render launchers"),
+      render: (_client, endpoint) => { assert.equal(endpoint, null); return "preserved"; },
       cliPresent: client => selected.includes(client),
       registryHash: () => fs.readFileSync(f.registry).toString("utf8"),
       keyEnv: names => registryKeyEnv(f.registry, names),
