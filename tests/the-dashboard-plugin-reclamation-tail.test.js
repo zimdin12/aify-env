@@ -11,25 +11,23 @@ import { fileURLToPath } from 'node:url';
 import { reclamationFixture } from './_activity-reclamation-fixture.mjs';
 import { prerequisite, until } from './_activity-fixture.mjs';
 import { ProcessIdentityProbe } from '../lib/process-identity.mjs';
+import { ProcessProbeCache } from '../lib/process-probe.mjs';
 import { ActivityRetirement } from '../lib/plugins/aify-dashboard/activity-retirement.mjs';
 const gone = pid => { try { process.kill(pid, 0); return false; } catch (e) { assert.equal(e.code, 'ESRCH'); return true; } };
 
-// Check the reducer with this worker's real birth before starting the fixture owner.
-function admitsNativeBirth(current, births) {
-  const retirement = new ActivityRetirement({ agents: { rawIdentity: () => ({ current, unknown: false, conflict: false }) },
-    probe: () => births });
-  return retirement.observe({ agentId: current.agentId, instanceId: current.instance, incarnation: current.lifetime });
-}
-
 test('production plugin declares and ACKs reclaimed tail before removing a source with a real async hook still at writeSync', { skip: prerequisite }, async t => {
   const lifetime = randomUUID(), instance = 'reclamation-instance', agentId = 'agent-1';
-  const identity = new ProcessIdentityProbe(), processes = pids => identity.probeSync(pids);
-  const current = { agentId, instance, lifetime, pid: process.pid, writtenAtUs: Date.now() * 1000 };
-  const births = processes([current.pid]), self = births.get(current.pid);
-  assert.equal(self?.alive, true, 'native process probe sees the test worker');
-  if (self.startToken && !admitsNativeBirth(current, births)) {
-    return t.skip('activity retirement does not accept a native start-token birth yet (Env #43)');
-  }
+  const identity = new ProcessIdentityProbe(), linux = process.platform === 'linux';
+  const cache = linux ? new ProcessProbeCache({ identity }) : null;
+  cache?.serve();
+  const native = pids => identity.probeSync(pids, { birthEvidence: linux });
+  let endControl;
+  const processes = (pids, options) => {
+    const answers = cache ? cache.answers(pids, options) : native(pids);
+    if (options?.birthEvidence && endControl && answers.has(endControl.pid)) answers.set(endControl.pid, endControl.answer);
+    return answers;
+  };
+  assert.equal(native([process.pid]).get(process.pid)?.alive, true, 'native process probe sees the test worker');
   let cleanup = async () => {};
   t.after(async () => cleanup()); // Runs before fixture root teardown.
   // This test starts its own Bash owner, outside the fixture's scripted process map.
@@ -59,20 +57,61 @@ test('production plugin declares and ACKs reclaimed tail before removing a sourc
   await until(() => fs.existsSync(path.join(f.root, 'writer-ready.json')), 'real observer reaches actual writeSync after O_APPEND open', 15000);
   ready = JSON.parse(fs.readFileSync(path.join(f.root, 'writer-ready.json')));
   assert.equal(ready.version, process.version); assert.equal(ready.executable, process.execPath);
-  const live = processes([owner.pid, ready.pid, process.pid]);
+  const live = native([owner.pid, ready.pid, process.pid]);
   assert.equal(live.get(process.pid)?.alive, true); assert.equal(live.get(owner.pid)?.alive, true); assert.equal(live.get(ready.pid)?.alive, true);
-  f.stateHost.startManaged({ ...current, pid: owner.pid, handle: 'owned-bash', writtenAtUs: Date.now() * 1000 });
+  const startToken = linux ? identity.captureChild(owner) : null;
+  if (linux) assert.deepEqual(startToken, live.get(owner.pid).startToken, 'owned Bash birth is captured by its parent');
+  const writtenAtUs = Date.now() * 1000;
+  f.stateHost.startManaged({ agentId, instance, lifetime, pid: owner.pid, handle: 'owned-bash', writtenAtUs,
+    ...(startToken ? { startToken } : {}) });
+  if (cache) {
+    await until(() => Date.now() > writtenAtUs / 1000, 'next clock tick can supply fresh identity');
+    await cache.refresh([owner.pid]);
+  }
   await f.pass(); assert.equal(f.bodies.length, 1); assert.equal(f.bodies[0].events.length, 1, 'real first CLI observer frame committed');
+  if (linux) {
+    const stored = Object.values(JSON.parse(fs.readFileSync(f.checkpoint)).sources)[0];
+    assert.deepEqual(stored.witness?.startToken, startToken, 'native Linux birth was persisted, not skipped');
+    assert.equal(stored.linuxPidScope, live.get(owner.pid).birthScope.pidScope);
+  }
   assert.equal(f.stateHost.retirementProof([lifetime]).holds, false);
   fs.writeFileSync(path.join(f.root, 'exit-owner'), '1'); assert.equal(await closed, 0);
   assert.equal(f.stateHost.endManaged(lifetime).ended, true); assert.equal(f.stateHost.retirementProof([lifetime]).holds, true);
   assert.equal(gone(owner.pid), true); assert.equal(gone(ready.pid), false, 'real async hook outlives authoritative lifetime END');
+  if (cache) {
+    assert.equal(cache.answers([owner.pid], { birthEvidence: true }).get(owner.pid)?.alive, null,
+      'signal zero alone must not qualify activity END before the scoped native probe');
+    await cache.refresh([owner.pid]);
+    const ended = cache.answers([owner.pid], { birthEvidence: true }).get(owner.pid);
+    assert.equal(ended?.alive, false, 'the scoped native absence is available after the background probe');
+    assert.deepEqual(ended.birthScope, live.get(owner.pid).birthScope);
+  }
   await f.pass(); const tail = f.bodies.at(-1);
   assert.equal(tail.coverage.gaps[0]?.reason, 'reclaimed', 'tail is explicitly possibly incomplete, never complete');
   const source = Object.values(JSON.parse(fs.readFileSync(f.checkpoint)).sources)[0];
   assert.equal(source.retirement.phase, 'acked'); assert.equal(source.retirement.ackGeneration, tail.coverage.generation);
   const names = () => fs.readdirSync(f.directory).filter(n => n.endsWith('.jsonl'));
+  if (linux) {
+    const birth = live.get(owner.pid);
+    // Comparison control using a real token, not observed kernel PID recycling.
+    const later = { ...birth, startToken: { ...startToken, startTicks: String(BigInt(startToken.startTicks) + 1n) } };
+    assert.equal(new ActivityRetirement({ probe: () => new Map([[owner.pid, later]]) }).ended(source), true);
+    const ackedBytes = fs.readFileSync(f.checkpoint);
+    const ackedNames = names();
+    for (const [label, answer] of [
+      ['unreadable', { alive: null }],
+      ['unscoped absence', { alive: false }],
+      ['different boot', { alive: false, birthScope: { ...birth.birthScope, bootId: randomUUID() } }],
+    ]) {
+      endControl = { pid: owner.pid, answer };
+      await f.pass();
+      assert.deepEqual(names(), ackedNames, `${label} cannot unlink after ACK`);
+      assert.deepEqual(fs.readFileSync(f.checkpoint), ackedBytes, `${label} cannot advance retirement`);
+    }
+    endControl = undefined;
+  }
   await f.pass(); const removedBeforeRelease = names().length === 0;
+  if (linux) assert.equal(removedBeforeRelease, true, 'Linux unlinks only after scoped END and ACK while the hook still holds the inode');
   fs.writeFileSync(path.join(f.root, 'release-writer'), '1');
   await until(() => fs.existsSync(path.join(f.root, 'writer-exited.json')), 'real observer finishes its actual append', 10000);
   await until(() => gone(ready.pid), 'native observer exits', 10000);

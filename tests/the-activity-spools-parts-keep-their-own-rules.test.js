@@ -105,7 +105,7 @@ test("ActivityRetirement: a witness only from a single, alive, matching identity
   const agents = (over = {}) => ({ rawIdentity: () => ({ unknown: false, conflict: false, current: { ...current, ...over } }) });
   const probe = (answer) => () => new Map([[42, answer]]);
   const alive = probe({ alive: true, createdAtUs: 1000 });
-  assert.deepEqual(new ActivityRetirement({ agents: agents(), probe: alive }).observe(SOURCE), WITNESS);
+  assert.deepEqual(new ActivityRetirement({ agents: agents(), probe: alive }).observe(SOURCE), { witness: WITNESS });
   assert.equal(new ActivityRetirement({ agents: agents({ lifetime: "ffffffff-0123-4567-89ab-0123456789ab" }), probe: alive }).observe(SOURCE), null);
   assert.equal(new ActivityRetirement({ agents: agents({ harness: "codex" }), probe: alive }).observe(SOURCE), null);
   assert.equal(new ActivityRetirement({ agents: agents({ writtenAtUs: undefined }), probe: alive }).observe(SOURCE), null,

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { linuxStartTokenFrom, linuxStartTokenFromStat, sameLinuxStartToken } from '../lib/linux-process-token.mjs';
+import { linuxStartTokenFrom, linuxStartTokenFromStat, sameLinuxStartToken, validLinuxBootId, validLinuxPidScope } from '../lib/linux-process-token.mjs';
 import { parseLifetimeRecord, verifyLifetime } from '../lib/resident-lifetimes.mjs';
 
 const fixture = JSON.parse(fs.readFileSync(new URL('./fixtures/process-identity-v1.json', import.meta.url), 'utf8'));
@@ -12,6 +12,13 @@ const fileName = `${legacy.agentId}.${legacy.lifetime}.json`;
 const rawProbe = startToken => ({ platform: 'linux', alive: true, createdAtUs: null,
   startToken, commandLine: `bash\0${legacy.launcher}\0--resume\0` });
 const altered = value => value === 'same' ? structuredClone(token) : value === null ? null : { ...token, ...value };
+
+test('Linux birth context validates both the boot ID and the PID namespace link', () => {
+  assert.equal(validLinuxBootId(token.bootId), true);
+  assert.equal(validLinuxBootId('no boot'), false);
+  assert.equal(validLinuxPidScope('pid:[4026532887]'), true);
+  for (const bad of [null, '', 'net:[4026532887]', 'pid:[0]', '4026532887']) assert.equal(validLinuxPidScope(bad), false);
+});
 
 test('linuxStartTokenFromStat retains exact raw ticks beyond Number precision and never reads btime', () => {
   assert.deepEqual(linuxStartTokenFromStat(procStat, token.bootId + '\n', token.pid), token);

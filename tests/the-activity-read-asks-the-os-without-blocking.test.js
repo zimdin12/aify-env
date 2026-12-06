@@ -44,18 +44,34 @@ test('a setup failure leaves the owned helper enrolled in cooperative cleanup', 
   }
 });
 
-test('a raw Linux token is not yet a v2 retirement witness', () => {
-  // Known gap: env #43 owns native Linux reclamation and will change this assertion.
+test('Linux retirement requires a bound birth and strictly later scoped evidence to declare END', () => {
   const lifetime = '00000000-0000-4000-8000-000000000001';
   const source = { agentId: 'fixture', instanceId: 'fixture', incarnation: lifetime };
   const current = { agentId: source.agentId, instance: source.instanceId, lifetime, pid: 41, writtenAtUs: 2000 };
-  let answer = { alive: true, createdAtUs: null, platform: 'linux',
-    startToken: { version: 1, platform: 'linux', bootId: lifetime, pid: current.pid, startTicks: '100' } };
+  const startToken = { version: 1, platform: 'linux', bootId: lifetime, pid: current.pid, startTicks: '100' };
+  const birthScope = { bootId: lifetime, pidScope: 'pid:[1]' };
+  const native = { alive: true, createdAtUs: null, platform: 'linux', startToken, birthScope };
+  let answer = native;
   const retirement = new ActivityRetirement({ agents: { rawIdentity: () => ({ current, conflict: false, unknown: false }) },
     probe: pids => { assert.deepEqual(pids, [current.pid]); return new Map([[current.pid, answer]]); } });
-  assert.equal(retirement.observe(source), null, 'env #43: v2 cannot record a native Linux birth token yet');
-  answer = { alive: true, createdAtUs: 1000 };
-  assert.equal(retirement.observe(source)?.createdAtUs, 1000, 'the same bound source can record an epoch witness');
+  assert.equal(retirement.observe(source), null, 'a bare PID cannot claim the probed birth');
+  current.startToken = { ...startToken, startTicks: '99' };
+  assert.equal(retirement.observe(source), null, 'mismatched owner token cannot witness');
+  current.startToken = startToken;
+  const observation = retirement.observe(source);
+  assert.deepEqual(observation?.witness.startToken, startToken, 'the exact bound Linux birth is witnessed');
+  const reopened = JSON.parse(JSON.stringify({ source, ...observation }));
+  const ended = value => { answer = value; return retirement.ended(reopened); };
+  assert.equal(ended(native), false, 'the very same birth may not be reclaimed');
+  assert.equal(ended({ ...native, startToken: { ...startToken, startTicks: '101' } }), true, 'same PID and newer ticks prove a replacement');
+  assert.equal(ended({ ...native, startToken: { ...startToken, startTicks: '99' } }), false, 'an earlier tick is not a replacement');
+  assert.equal(ended({ ...native, startToken: { ...startToken, startTicks: '-1' } }), false, 'malformed ticks prove nothing');
+  assert.equal(ended({ alive: false, birthScope }), true, 'scoped ESRCH proves absence');
+  assert.equal(ended({ alive: false }), false, 'bare ESRCH has no boot or PID scope');
+  assert.equal(ended({ alive: false, birthScope: { ...birthScope, bootId: '00000000-0000-4000-8000-000000000002' } }), false, 'a reboot retains old bytes');
+  assert.equal(ended({ alive: false, birthScope: { ...birthScope, pidScope: 'pid:[2]' } }), false, 'a different PID scope retains old bytes');
+  assert.equal(ended({ alive: null, birthScope }), false, 'an unreadable probe is not retirement');
+  assert.equal(retirement.ended({ ...reopened, witness: { ...reopened.witness, createdAtUs: 1000 } }), false, 'mixed witness layouts are refused');
 });
 /** A consumer whose agents port answers from `cache`, as the daemon's does. */
 const throughCache = (f, cache) => () => f.open({ agents: { rawIdentity: id => f.agents.rawIdentity(id),

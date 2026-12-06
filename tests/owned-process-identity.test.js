@@ -33,21 +33,25 @@ test('an invalid supplied owned token is not normalized into valid Linux identit
 
 for (const branch of ['pipe', 'terminal']) {
   test(`Runner ${branch} captures from its new child before ownership publication and preserves the token`, async t => {
-    const { root, file } = home(t), captures = [];
+    const { root, file } = home(t), captures = [], managed = [];
+    const managedHost = () => ({ instance: 'owned', url: 'http://127.0.0.1:1', host: {
+      startManaged: record => managed.push(record), endManaged: () => ({ ended: true, problem: '' }),
+    } });
     const child = new EventEmitter();
     Object.assign(child, { pid: token.pid, stdout: new EventEmitter(), stderr: new EventEmitter(), stdin: { write() {} },
       onData() {}, onExit() {}, write() {}, resize() {}, kill() { throw Error('fake child must not be killed'); } });
-    const runner = new Runner({ platform: 'win32', ownedFile: file, loadCheckpoint: null,
+    const runner = new Runner({ platform: 'win32', ownedFile: file, loadCheckpoint: null, managedHost,
       openTerminal: branch === 'terminal' ? () => child : null, spawnProcess: () => spawnedPipe(child),
       processIdentity: { captureChild: supplied => {
         assert.equal(supplied, child); assert.equal(fs.existsSync(file), false, 'capture precedes durable publication');
         captures.push(supplied.pid); return token;
       } }, isAlive: () => true, killTree: async () => { throw Error('unexpected killer'); } });
-    const handle = await runner.start({ service: 'fixture', command: path.join(root, 'launcher'),
+    const handle = await runner.start({ service: 'fixture', agentId: 'owned', command: path.join(root, 'launcher'),
       fileText: '#!/bin/bash\nHARNESS_WRAPPER_VERSION="1.0"', args: [], env: {} });
     assert.deepEqual(captures, [child.pid]);
     const [record] = readOwned(file);
     assert.equal(record.id, handle.id); assert.deepEqual(record.startToken, token);
+    assert.deepEqual(managed[0]?.startToken, token, 'the managed lifetime carries the exact capture, not just the recovery record');
     if (branch === 'pipe') child.emit('close', 0, null);
   });
 }
