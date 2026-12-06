@@ -25,12 +25,13 @@ import { ensureWrapper } from "../lib/wrapper-bootstrap.mjs";
 import { approvedInstaller, connectRecorded, envWithout, gitCheckout, installerSkillHandoff, packageAssets, registryKeyEnv, registryPath, runMarked, unapprovedArtifacts, wrapperModules } from "../lib/install-chain-host.mjs";
 
 const args = process.argv.slice(2);
-if (args.length === 1 && args[0] === "--supports-skills-handoff-v1") {
+const checkOnly = args[0] === "--check-guided-install-args";
+if (args.length === 1 && ["--supports-skills-handoff-v1", "--supports-guided-drop-v1"].includes(args[0])) {
   process.exitCode = 0;
 } else {
-  const plan = parseChainArgs(args);
+  const plan = parseChainArgs(checkOnly ? args.slice(1) : args);
   if (plan.problem) process.stderr.write(`aify-env install: ${plan.problem}\n${USAGE}\n`);
-  process.exitCode = plan.problem ? 78 : await runChain(plan);
+  process.exitCode = plan.problem ? 78 : checkOnly ? 0 : await runChain(plan);
 }
 
 /** The chain on this host; resolves to its exit status. */
@@ -67,7 +68,7 @@ async function runChain(plan) {
         pinnedDigest: env.AIFY_INSTALL_WRAPPER_SOURCE ? null : pinnedWrapperPayload(), env, say });
       if (installed.problem) return installed;
       wrapperRoot = installed.root;
-      wrapper = await wrapperModules(wrapperRoot);
+      wrapper = await wrapperModules(wrapperRoot, { requireDrop: plan.drops.length > 0 });
       return wrapper.problem ? wrapper : true;
     },
     approvedInstaller: (name, url, approve) => approvedInstaller(name, url, {
@@ -95,16 +96,18 @@ async function runChain(plan) {
       ...wrapper, ...options, approve, accepted, packageRoot: path.join(home, ".aify", "packages"),
       npmLs: (prefix) => JSON.parse(wrapper.npmTool(wrapper.npmCliBeside(process.execPath), env, Error)(["ls", "--prefix", prefix, "--json", "--long", "--depth=0"]) || "{}"),
     }),
-    connect: ({ name, url, keys, stdin, approve, noPrompt }) => {
+    connect: ({ name, url, keys, stdin, approve, noPrompt, drop }) => {
       const args = [path.join(wrapperRoot, "bin", "aify-wrapper-connect.mjs"), name, url, "--registry", registry];
       for (const key of keys) args.push(...(key.field === "credentialRef" ? ["--key-file", key.file] : ["--secret-file", `${key.field}=${key.file}`]));
       if (stdin?.field === "credentialRef") args.push("--key-stdin");
       for (const digest of approve) args.push("--approve", digest);
+      for (const field of drop ?? []) args.push("--drop", field);
       if (noPrompt) args.push("--no-prompt");
       // Only a service's key comes on stdin (parseChainArgs refuses any other field), so nothing is written to a file.
-      return connectRecorded(process.execPath, args, { env, input: stdin ? stdinKey : undefined });
+      return connectRecorded(process.execPath, args, { env, input: stdin ? stdinKey : undefined,
+        drop: drop && { name, requested: drop } });
     },
-    render: (client, url) => runMarked(bash, [path.join(wrapperRoot, "install.sh"), "--client", client, "--endpoint", url, "--registry", registry], { env }),
+    render: (client, url, { without }) => runMarked(bash, [path.join(wrapperRoot, "install.sh"), "--client", client, "--endpoint", url, "--registry", registry], { env: envWithout(env, without) }),
     registryHash: () => {
       try { return createHash("sha256").update(fs.readFileSync(registry)).digest("hex"); } catch { return "absent"; }
     },

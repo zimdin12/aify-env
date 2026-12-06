@@ -40,6 +40,14 @@ clients whose CLI is present, and reports what is pending. Keys come from a file
 A tuple the catalogue does not approve is refused with the `--approve <digest>` that approves it. `aify-env install`
 is the same chain on its own; aify-comms' installer hands off to it.
 
+For an explicit migration, add `--drop aify-comms=keyEnv` to a run that connects that service. An ordinary reconnect
+keeps the previous field if the spec omits it. Wrapper refuses the drop if the spec still sets `keyEnv`. The chain
+reports a committed removal or no-op. It withholds the retired variables from its subsequent launcher render,
+assets installers and skill probes. If the drop receipt is missing, those steps do not run; the registry publication
+may already have landed.
+An installer handing off this option can first probe that exact Env entry with `--supports-guided-drop-v1` before
+resolving a key. The probe checks the Env argument contract, not the installed Wrapper version.
+
 **Where services may start work: the folder it was started in, plus the launch roots you add on this host.**
 Core plugin and lifecycle starts refuse work outside them, re-reading grants after admission/checkpoint waits.
 `C:\` covers the whole `C:` drive on Windows; for another drive or folder run

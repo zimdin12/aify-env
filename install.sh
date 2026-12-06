@@ -31,12 +31,16 @@ cd "$HERE"
 PLAN_ONLY=false
 NO_PROMPT=false
 CHAIN=()
+CHAIN_MODE=false
+HAS_DROP=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --plan-only) PLAN_ONLY=true ;;
     --no-prompt) NO_PROMPT=true; CHAIN+=("$1") ;;
-    --connect|--client|--secret|--secret-stdin|--approve|--installer)
+    --connect|--client|--secret|--secret-stdin|--approve|--installer|--drop)
       [ $# -ge 2 ] || { echo "aify-env install: $1 needs a value" >&2; exit 64; }
+      [ "$1" != "--connect" ] || CHAIN_MODE=true
+      [ "$1" != "--drop" ] || HAS_DROP=true
       value="$2"
       case "$1=$2" in
         # Kept as given: absolute (slash, drive letter, a \\host UNC path), and an empty value the chain refuses.
@@ -50,8 +54,10 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-CHAIN_MODE=false
-for arg in ${CHAIN[@]+"${CHAIN[@]}"}; do [ "$arg" = "--connect" ] && CHAIN_MODE=true; done
+if [ "$HAS_DROP" = true ] && [ "$CHAIN_MODE" = false ]; then
+  echo "aify-env install: --drop requires --connect" >&2
+  exit 64
+fi
 
 say() { echo "[aify-env] $*"; }
 
@@ -64,6 +70,11 @@ if ! node --version >/dev/null 2>&1; then
   exit 1
 fi
 say "node $(node --version)"
+
+# Validate explicit migrations with the same parser before installing anything.
+if [ "$HAS_DROP" = true ]; then
+  node "$HERE/bin/aify-env-install.mjs" --check-guided-install-args "${CHAIN[@]}"
+fi
 
 if [ "$PLAN_ONLY" = true ]; then
   say "plan only: nothing will be installed and nothing will be asked"
