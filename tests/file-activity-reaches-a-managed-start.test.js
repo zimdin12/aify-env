@@ -3,13 +3,16 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import path from "node:path";
 
 import { activityContributor } from "../lib/plugins/aify-dashboard/activity-contributor.mjs";
 import { createDashboardPlugin } from "../lib/plugins/aify-dashboard/index.mjs";
 import { spawnEnvFor } from "../lib/plugins/aify-comms/spawn-env.mjs";
 import { ServicePlugins } from "../lib/service-plugins.mjs";
 
-const GRANT = { enabled: true, leaseDirectory: "C:/lease", wrapperCheckout: "C:/wrapper" };
+// Absolute on this host: "C:/lease" is relative on POSIX, which made every grant here malformed there, so the
+// "contributes nothing" cases passed for the wrong reason and the bounds case failed.
+const GRANT = { enabled: true, leaseDirectory: path.resolve("/lease"), wrapperCheckout: path.resolve("/wrapper") };
 const configured = (activity) => () => ({ config: activity === undefined ? {} : { activity }, problem: "" });
 const signal = new AbortController().signal;
 const ask = (offer, definition = { id: "lead", env: {} }) => offer.contribute({ definition, signal });

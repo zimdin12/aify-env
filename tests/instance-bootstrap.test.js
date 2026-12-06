@@ -8,10 +8,19 @@ import { instanceFixture } from './helpers/instance-fixture.mjs';
 import { prepareInstance, publishInstanceReady } from '../lib/instance-bootstrap.mjs';
 import { contextError } from '../lib/instance-context.mjs';
 
+// A POSIX socket path longer than the address field is cut short at bind and connect alike. Under a 33-character
+// temp root the cut landed exactly on the invocation folder, and the owner's listen failed EADDRINUSE. The parent
+// is kept short, and a host whose temp root is still too long is told so instead of binding a cut path.
+const SOCKET_PATH_BYTES = process.platform === 'darwin' ? 103 : 107;
 function fixture(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'instance-bootstrap-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ib-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  return instanceFixture(root);
+  const f = instanceFixture(root);
+  if (process.platform !== 'win32') {
+    assert.ok(Buffer.byteLength(f.context.ownerEndpoint) <= SOCKET_PATH_BYTES,
+      `the owner socket path is ${Buffer.byteLength(f.context.ownerEndpoint)} bytes; shorten TMPDIR (${os.tmpdir()})`);
+  }
+  return f;
 }
 test('bootstrap rejects a context changed while owner authorization is pending', async t => {
   const f = fixture(t);
@@ -23,7 +32,9 @@ test('bootstrap rejects a context changed while owner authorization is pending',
   await new Promise(resolve => owner.listen(f.context.ownerEndpoint, resolve));
   t.after(() => owner.close());
   await assert.rejects(prepareInstance(f.file, { AIFY_ADVERTISE: '0' }), /context changed/);
-  assert.deepEqual(fs.readdirSync(f.context.root).sort(), ['instance.json', 'services.json']);
+  // On POSIX the owner's socket is a file in the root, made by this test's owner, not by the bootstrap.
+  const owned = process.platform === 'win32' ? [] : ['owner.sock'];
+  assert.deepEqual(fs.readdirSync(f.context.root).sort(), ['instance.json', ...owned, 'services.json']);
 });
 test('private ready publication is exclusive and transport-only', t => {
   const f = fixture(t);

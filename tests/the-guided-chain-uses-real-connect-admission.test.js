@@ -157,13 +157,16 @@ if (process.argv[1].endsWith('aify-env-install.mjs')) {
 });
 
 for (const windows of [false, true]) {
-  test(`printed ${windows ? 'PowerShell' : 'POSIX'} command executes with literal argv, not shell fragments`, () => {
+  test(`printed ${windows ? 'PowerShell' : 'POSIX'} command executes with literal argv, not shell fragments`, t => {
     const words = ['space value', "quote'value", '$NOT_A_SECRET', 'semi;colon', 'line\nvalue', '', 'path\\tail'];
     const script = 'process.stdout.write(JSON.stringify(process.argv.slice(1)))';
     const text = installCommand([process.execPath.replaceAll('\\', '/'), '-e', script, ...words], windows);
     const result = windows
       ? spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', text], { encoding: 'utf8', timeout: 10000 })
       : spawnSync('bash', ['-c', text], { encoding: 'utf8', timeout: 10000 });
+    // Only an absent PowerShell is a skip; any other spawn error, signal or status still fails below.
+    if (windows && result.error?.code === 'ENOENT') return t.skip('pwsh is not installed on this host');
+    assert.equal(result.error, undefined, String(result.error));
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout), words);
   });

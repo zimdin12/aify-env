@@ -80,21 +80,27 @@ test("a ref name is judged by git's own grammar, each rule alone", () => {
   for (const [rule, name] of Object.entries(refused)) assert.equal(isRefName(name), false, rule);
 });
 
+// An alternates entry is a path this host resolves, so the two alternates cases are written in the host's own paths.
+// A Windows path is relative to a POSIX host's resolver, and the check rightly reads it as relative there.
+const HOST = process.platform === "win32" ? { drive: "C:", root: "c:/g" } : { drive: "", root: "/g" };
+const at = (tail) => `${HOST.drive}/g${tail}`;
+
 test("an alternates entry that does not resolve refuses the folder", () => {
+  const gone = `${HOST.drive}/gone/objects`;
   const fs = {
     readdir: () => [],
     lstat: missing,
-    readFile: (path) => (path.replace(/\\/g, "/") === "C:/g/.git/objects/info/alternates" ? "C:/gone/objects\n" : missing()),
-    realpath: (path) => (path.startsWith("C:/gone") ? missing() : path),
+    readFile: (path) => (path.replace(/\\/g, "/") === at("/.git/objects/info/alternates") ? `${gone}\n` : missing()),
+    realpath: (path) => (path.replace(/\\/g, "/").startsWith(gone) ? missing() : path),
   };
-  assert.equal(containmentOf({ gitDir: "C:/g/.git", commonDir: "C:/g/.git" }, ["c:/g"], "win32", fs),
-    "its object store borrows objects from C:/gone/objects, which does not resolve to a real path");
+  assert.equal(containmentOf({ gitDir: at("/.git"), commonDir: at("/.git") }, [HOST.root], process.platform, fs),
+    `its object store borrows objects from ${gone}, which does not resolve to a real path`);
 });
 
 test("alternates that name each other end, and a store inside is no reason", () => {
   // The bug a follower can have: two stores that name each other followed for ever. The walk is synchronous, so a
   // time limit could not stop it; the fake store gives up after a hundred reads instead, which reads as a refusal.
-  const files = { "C:/g/.git/objects": "C:/g/a\n", "C:/g/a": "C:/g/b\n", "C:/g/b": "C:/g/a\n" };
+  const files = { [at("/.git/objects")]: `${at("/a")}\n`, [at("/a")]: `${at("/b")}\n`, [at("/b")]: `${at("/a")}\n` };
   let reads = 0;
   const fs = {
     readdir: () => [],
@@ -107,5 +113,6 @@ test("alternates that name each other end, and a store inside is no reason", () 
     },
     realpath: (path) => path.replace(/\\/g, "/"),
   };
-  assert.equal(containmentOf({ gitDir: "C:/g/.git", commonDir: "C:/g/.git" }, ["c:/g"], "win32", fs), "");
+  assert.equal(containmentOf({ gitDir: at("/.git"), commonDir: at("/.git") }, [HOST.root], process.platform, fs), "");
+  assert.ok(reads >= 3, `CONTROL: the walk followed both stores (${reads} reads)`);
 });

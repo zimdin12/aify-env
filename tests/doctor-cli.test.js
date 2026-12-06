@@ -6,7 +6,8 @@
 // is the property the whole three-state design exists for, and it lives in one line at the bottom of
 // a binary — exactly the kind of line that gets simplified back to a boolean by someone tidying up.
 //
-// Endpoints are either the unused loopback address below or a listener owned by the test.
+// Endpoints are the unused loopback address below, a loopback port the test bound and closed, or a listener owned
+// by the test.
 
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
@@ -22,8 +23,21 @@ import { promisify } from "node:util";
 import { sealedDoctorEnv } from "./_sealed-doctor-env.mjs";
 
 const DOCTOR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "aify-env-doctor.mjs");
+// Port 1 is on fetch's blocked-port list, so a fetch to NOWHERE fails before any connection ("bad port") and the
+// doctor can only call it unanswered. That is what a silent service needs, and never a knowable no.
 const NOWHERE = "http://127.0.0.2:1";
 const runDoctorFile = promisify(execFile);
+
+/** A loopback port this test bound and closed: a fetch to it is refused, which the doctor reads as a knowable no. */
+async function refusedEndpoint() {
+  const server = createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address();
+  await new Promise(resolve => server.close(resolve));
+  return `http://127.0.0.1:${port}`;
+}
+const REFUSED = await refusedEndpoint();
 
 for (const phase of ["headers", "body"]) {
   test(`a health timeout waiting for ${phase} is unanswered, and never advises starting Env`, { timeout: 20_000 }, async (t) => {
@@ -67,8 +81,8 @@ function spawnDoctor({ registry, args = [] }) {
     // A home of its own (_sealed-doctor-env.mjs), so the operator's claude login and ~/.aify are not read.
     env: sealedDoctorEnv({
       AIFY_SERVICE_REGISTRY: registryPath,
-      // Nowhere, so no environment answers and nothing on this machine is contacted.
-      AIFY_ENV_ENDPOINT: NOWHERE,
+      // Refused, so no environment answers and the environment row is a knowable no on every host.
+      AIFY_ENV_ENDPOINT: REFUSED,
       AIFY_PROBE_TIMEOUT_MS: "300",
     }),
   });
@@ -102,12 +116,15 @@ test("without --strict the exit is 0, even with failures to report", () => {
   // Looking at a report must not fail a script that only wanted to look.
   const res = runDoctor({ registry: undefined });
   assert.equal(res.status, 0);
-  assert.match(res.stdout, /FAIL/);
+  // The environment row, not any FAIL: a host-dependent row (claude-login on a host with claude-aify) once hid that
+  // the environment row was never a failure here.
+  assert.match(res.stdout, /^\s*FAIL\s+environment\b/m);
 });
 
 test("--strict exits non-zero when a check FAILED", () => {
-  // No environment is running at 127.0.0.2:1, which is a knowable no.
+  // A refused loopback port is a knowable no: no environment is running there.
   const res = runDoctor({ registry: undefined, args: ["--strict"] });
+  assert.match(res.stdout, /^\s*FAIL\s+environment\b/m, "CONTROL: the failure this exit depends on");
   assert.equal(res.status, 1);
 });
 

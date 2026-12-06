@@ -75,9 +75,11 @@ test("a linked worktree whose commondir moves to other shared refs is read afres
   const commonNow = () => join(meta, readFileSync(join(meta, "commondir"), "utf8").trim());
   const reports = [];
   const slashed = worktree.replace(/\\/g, "/");
+  // Real files under this host's temp folder, so the folder is named in this host's namespace, not always Windows'.
+  const { namespace, platform } = process.platform === "win32" ? { namespace: "windows", platform: "win32" } : { namespace: "linux", platform: "linux" };
   const watcher = new HeadWatcher({
     api: {
-      watchList: async () => ({ hostKey: "h", projects: [{ projectId: "p", name: "n", root: { fsNamespace: "windows", path: slashed } }] }),
+      watchList: async () => ({ hostKey: "h", projects: [{ projectId: "p", name: "n", root: { fsNamespace: namespace, path: slashed } }] }),
       // Answered as the dashboard answers a folder whose commits are all covered: the head just sent is the accepted one.
       reportHead: async (report) => { reports.push(report.head); return { ackedHead: report.head, cursorRevision: reports.length }; },
     },
@@ -85,8 +87,8 @@ test("a linked worktree whose commondir moves to other shared refs is read afres
       gitDirs: async () => ({ toplevel: worktree, gitDir: meta, commonDir: commonNow() }),
       head: async () => readFileSync(join(commonNow(), "refs", "heads", "main"), "utf8").trim(),
     },
-    machineId: "win32:h",
-    watchRoots: async () => grantedRoots(watchRootsFrom(JSON.stringify({ watchRoots: [root] }), "win32"), [], "win32"),
+    machineId: `${platform}:h`,
+    watchRoots: async () => grantedRoots(watchRootsFrom(JSON.stringify({ watchRoots: [root] }), platform), [], platform),
     reporter: "r",
     fingerprint: headFingerprint,
   });

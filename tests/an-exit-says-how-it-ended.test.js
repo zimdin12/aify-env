@@ -39,6 +39,24 @@ const spec = (script, label = "") => ({
 const lastExit = (runner) => runner.history().recentExits.at(-1);
 
 /**
+ * A runner whose child is a corpse the test controls: `release` is for a caller that has ESTABLISHED the process is
+ * gone, and only an injected child can be gone before its close arrives. A real child cannot stand in here on
+ * POSIX, where the runner keeps custody of its live process group and `release` refuses (see the control below).
+ * No group is owned on the injected Windows platform, so this reads the recording policy alone, on any host.
+ */
+async function corpse() {
+  const { EventEmitter } = await import("node:events");
+  let child = null;
+  const spawnProcess = () => {
+    child = Object.assign(new EventEmitter(), { pid: 4343, stdout: new EventEmitter(), stderr: new EventEmitter(), stdin: { write() {} }, kill() {} });
+    return spawnedPipe(child);
+  };
+  const runner = new Runner({ platform: 'win32', openTerminal: null, spawnProcess, isAlive: () => false });
+  const handle = await runner.start(spec("unused"));
+  return { runner, handle, say: (text) => child.stdout.emit("data", Buffer.from(text)) };
+}
+
+/**
  * Wait until a running process has actually written `pattern`, rather than for a fixed number of
  * milliseconds and a hope.
  *
@@ -171,12 +189,20 @@ test("a STOP is recorded as `stopped`, and a reap as `reaped`", async () => {
   await runner.stop(stopped.id);
   assert.equal(lastExit(runner).reason, "stopped", "a requested stop is indistinguishable from a reap");
 
-  const reaped = await runner.start(spec("setTimeout(() => {}, 30000)"));
-  runner.release(reaped.id);
-  assert.equal(lastExit(runner).reason, "reaped");
+  if (process.platform !== "win32") {
+    // CONTROL, POSIX only: a live owned group is not released on a caller's word, and nothing is recorded for it.
+    const alive = await runner.start(spec("setTimeout(() => {}, 30000)"));
+    assert.equal(runner.release(alive.id), false, "a live owned process group was released");
+    assert.equal(lastExit(runner).id, stopped.id, "a refused release recorded a death");
+    await runner.stop(alive.id);
+  }
+
+  const { runner: reaping, handle: reaped } = await corpse();
+  reaping.release(reaped.id);
+  assert.equal(lastExit(reaping).reason, "reaped");
   // Neither invented a code: nobody watched either of them end.
   assert.equal(lastExit(runner).exitCode, null);
-  process.kill(reaped.pid, "SIGKILL");
+  assert.equal(lastExit(reaping).exitCode, null);
 });
 
 test("a stop the reaper's sweep overtakes is still recorded `stopped`; a reap with no stop is `reaped`, a natural exit `exited`", async () => {
@@ -342,10 +368,8 @@ test("a REAPED death keeps its last words, even though it has no exit code", asy
   // Found the hard way on 2026-08-26: two workers died as `found already gone` twelve seconds after a
   // sibling died as `exited 1`, and the panel could show the sibling's final frame and nothing at all
   // for the two that mattered, while their bytes were in memory the whole time.
-  const runner = new Runner({ openTerminal: null });
-  const handle = await runner.start(spec(
-    "process.stdout.write('the last thing it said'); setTimeout(() => {}, 30000)",
-  ));
+  const { runner, handle, say } = await corpse();
+  say("the last thing it said");
   await waitForOutput(runner, handle.id, /the last thing it said/);
 
   runner.release(handle.id);
@@ -355,7 +379,6 @@ test("a REAPED death keeps its last words, even though it has no exit code", asy
   assert.equal(exit.exitCode, null, "a reaped death invented an exit code");
   assert.match(exit.lastOutput, /the last thing it said/,
     "a reaped death lost the only evidence it had");
-  process.kill(handle.pid, "SIGKILL");
 });
 
 test("a STOP keeps them too, and still claims no code", async () => {
