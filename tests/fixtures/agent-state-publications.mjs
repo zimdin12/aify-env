@@ -132,5 +132,13 @@ export async function captureAgentStatePublications() {
     fixtures.push(...peer.posts);
   }
   finally { peer.close(); }
+
+  // Append so scenario indices for the existing captures stay stable.
+  const { machineId, instance, generation } = f.posts.at(-1).body;
+  const restarted = new PublicationCapture(instance, 'managed', { machineId, generation: generation + 1, incarnationId: token(901) });
+  try {
+    restarted.now = f.now + 1;
+    await restarted.capture('restarted'); fixtures.push(...restarted.posts);
+  } finally { restarted.close(); }
   return fixtures;
 }

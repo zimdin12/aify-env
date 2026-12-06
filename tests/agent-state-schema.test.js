@@ -33,6 +33,20 @@ test('real sender bodies validate and exactly reproduce the single fixture/examp
   }
 });
 
+test('a publisher retires and restarts the same key with its first snapshot at the next generation', async () => {
+  const fresh = await actual();
+  const retiredAt = fresh.findIndex(row => row.name === 'managed/retired');
+  const restartedAt = fresh.findIndex(row => row.name === 'managed/restarted');
+  assert.ok(retiredAt >= 0 && restartedAt > retiredAt, 'same-key restart must be captured after retirement');
+  const retired = fresh[retiredAt].body, restarted = fresh[restartedAt].body;
+  assert.equal(retired.kind, 'retired');
+  assert.equal(retired.reason, 'shutdown');
+  assert.deepEqual([restarted.machineId, restarted.instance], [retired.machineId, retired.instance]);
+  assert.notEqual(restarted.incarnationId, retired.incarnationId);
+  assert.deepEqual([restarted.kind, restarted.complete, restarted.publication, restarted.generation],
+    ['snapshot', true, 1, retired.generation + 1]);
+});
+
 test('capture covers publication kinds, null identities, screen causes, unavailable inputs and omissions', async () => {
   const fresh = await actual();
   assert.deepEqual([...new Set(fresh.map(row => row.body.kind))].sort(), ['changes', 'retired', 'snapshot', 'unavailable']);

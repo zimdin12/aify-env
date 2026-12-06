@@ -63,7 +63,7 @@ publication numbers and the current record fields; snapshots include empty `remo
 schema for agent definitions. Definition, registry and service-spec schemas are outside this change.
 
 [agent-state/publications.json](agent-state/publications.json) is the one fixture/example set for env, comms and the
-dashboard. Each entry is `{name, body}`; send or validate `body`, not the wrapper. All29 bodies were captured from
+dashboard. Each entry is `{name, body}`; send or validate `body`, not the wrapper. All 30 bodies were captured from
 `AgentStateSender`'s serialized POST at an injected transport, using real `AgentStateHost`, `readAgentStates` and
 `AgentStatePublisher`. Definition listings, OS answers, lifecycle facts, clock and transport are fixture inputs.
 No daemon, child process, real credentials or network request is involved. Names and paths are neutral fixture data.
@@ -71,8 +71,9 @@ The current host does not emit an intermediate starting row; the enum retains th
 inventing a captured example for it.
 
 The set covers all four publication kinds, managed and resident rows, null identities, closed/open/future-aged turns,
-lifetime replacement/removal, empty snapshots, unavailable inputs and omitted invalid metadata. Screen causes are
-nonempty strings, not a closed enum: the real host emits a sighting's rule, for example `folder-trust`.
+lifetime replacement/removal, empty snapshots, unavailable inputs and omitted invalid metadata. `managed/retired`
+records shutdown; `managed/restarted` is the same publisher key's first snapshot at the next generation. Screen causes
+are nonempty strings, not a closed enum: the real host emits a sighting's rule, for example `folder-trust`.
 
 Run `npm test -- tests/agent-state-schema.test.js tests/the-agent-state-post-fits-the-dashboards-envelope.test.js` in
 the normal private test environment. `AIFY_UPDATE_AGENT_STATE_FIXTURES=1` on that run regenerates the same example
