@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createCommsPlugin } from '../lib/plugins/aify-comms/index.mjs';
 import { CommsApi } from '../lib/plugins/aify-comms/api.mjs';
 import { LifecycleSync } from '../lib/plugins/aify-comms/lifecycle-sync.mjs';
@@ -25,13 +26,13 @@ async function fixture(patch = {}) {
     terminalOutput: async (id, body) => { posts.push([id, body]); } };
   const processes = { list: () => [], start: async spec => { events.push(['start', spec]); return { id: 'runner-new', pid: 123, cols: 91, rows: 24, ...patch.started }; },
     subscribe: (id, onOutput, onExit) => { events.push(['subscribe', id]); output = onOutput; exit = onExit; return patch.subscriptionFails ? null : () => { released++; }; } };
-  const definitions = { list: async () => ({ storeId: 's', definitions: [{ id: 'a', incarnation: 2, revision: 3, agent, problems: [] }] }),
+  const definitions = { list: async () => ({ storeId: 's', definitions: [{ id: 'a', incarnation: 2, revision: 3, agent: patch.agent ?? agent, problems: [] }] }),
     admitStart: () => { throw Error('adapter must not nest definition lock'); } };
   const adapter = new LifecycleLaunch({ api, processes, definitions, machineId: 'm', handles,
     identity: async id => { events.push(['identity', id]); return patch.identity || { conflict: false, unknown: false,
       current: { agentId: 'a', handle: 'runner-new', pid: 123, lifetime: 'actual-new-lifetime' } }; },
     cwdRoots: patch.cwdRoots ?? (async () => ['C:/sealed/work']), windows: true, withinRoots: workspaceWithinRoots,
-    baseEnv: { OWN: 'inherited', STRIP: 'remove', KEEP: 'yes' }, resolveCandidates: () => ['C:/sealed/rejected', launcher],
+    baseEnv: { OWN: 'inherited', STRIP: 'remove', KEEP: 'yes', ...patch.baseEnv }, resolveCandidates: () => ['C:/sealed/rejected', launcher],
     buildSpec: spec => buildStartSpec(spec, { platform: 'linux', dirExists: () => false,
       readFile: file => file.endsWith('rejected') ? 'not enrolled' : '#!/usr/bin/env node\nHARNESS_WRAPPER_VERSION="1"\n' }),
     sender: createOutputSender({ post: (id, body) => api.terminalOutput(id, body), status: 'attached' }) });
@@ -82,6 +83,34 @@ test('new managed launch uses actual spec, runner subscription and poststart lif
   assert.deepEqual(f.posts.map(p => p[1].output), ['TAIL', '\n[terminal exited]\n']);
   assert.equal(f.posts.at(-1)[1].exitCode, 0); assert.equal(f.posts.at(-1)[1].exitSignal, 'SIGTERM');
   assert.equal(f.handles.handleFor('t'), ''); assert.equal(f.released(), 1);
+});
+
+// Exercise definitionLaunchOverlay through the claimed lifecycle, not by calling it alone.
+test('claimed lifecycle gives the bound definition priority over inheritance without changing wire authority', async () => {
+  const bound = { ...agent, role: 'reviewer', env: { demo: 'definition', DEFINITION_ONLY: 'bound-value',
+    claude_session_id: 'definition-cannot-select-a-session', CLAUDE_CODE_CHILD_SESSION: 'never-restore' } };
+  const wireEnv = { demo: 'definition', CLAUDE_SESSION_ID: 'wire-session', AIFY_AGENT_ROLE: 'wire-role',
+    AIFY_MANAGED_MODEL: 'wire-model', AIFY_MANAGED_EFFORT: 'high', AIFY_HERMES_FRESH_CONTEXT: '1' };
+  const f = await fixture({ agent: bound, baseEnv: { DEMO: 'host-value', aify_comms_agent_role: 'host-role',
+    CLAUDE_CODE_CHILD_SESSION: 'host-child' }, launch: { env: wireEnv, unsetEnv: ['STRIP', 'CLAUDE_CODE_CHILD_SESSION'] } });
+  const { spec } = await f.adapter.prepare('e', request, bound);
+  if (process.platform === 'win32') {
+    const child = spawnSync(process.execPath, ['-e', 'process.stdout.write(process.env.demo ?? "missing")'],
+      { env: spec.env, encoding: 'utf8', timeout: 5000 });
+    assert.ifError(child.error);
+    assert.equal(child.status, 0, child.stderr);
+    assert.equal(child.stdout, 'definition', 'the actual Windows environment must not select the inherited spelling');
+  }
+  assert.equal(Object.hasOwn(spec.env, 'DEMO'), false, 'Windows folds collisions with the bound names');
+  assert.equal(spec.env.demo, 'definition');
+  assert.equal(spec.env.DEFINITION_ONLY, 'bound-value');
+  assert.equal(spec.env.AIFY_COMMS_AGENT_ROLE, 'reviewer');
+  assert.equal(Object.hasOwn(spec.env, 'aify_comms_agent_role'), false);
+  assert.equal(Object.hasOwn(spec.env, 'CLAUDE_CODE_CHILD_SESSION'), false, 'wire unset wins over a definition');
+  assert.equal(Object.hasOwn(spec.env, 'claude_session_id'), false, 'wire session spelling wins without a case variant');
+  for (const [key, value] of Object.entries(wireEnv)) assert.equal(spec.env[key], value, key);
+  assert.deepEqual(spec.args, ['--session', 'native']);
+  assert.equal(spec.cwd, launch.cwd);
 });
 
 for (const [name, bad] of Object.entries({ root: { cwd: 'C:/elsewhere' }, runtime: { runtime: 'codex' },
