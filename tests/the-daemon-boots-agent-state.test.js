@@ -16,8 +16,8 @@ import { sealedHomeEnv } from "./_sealed-daemon-env.mjs";
 const ENTRY = path.resolve(import.meta.dirname, "../bin/aify-env.mjs");
 const RUNNER = path.resolve(import.meta.dirname, "run-in-a-temp-root.mjs");
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-function box(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "aify-state-boot-"));
+function box(t, prefix = "aify-state-boot-") {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|SYSTEMDRIVE|USERNAME|USERDOMAIN)$/i.test(key)));
   const env = sealedHomeEnv({ ...clean, HOME: root, USERPROFILE: root, APPDATA: root, LOCALAPPDATA: root,
@@ -171,7 +171,8 @@ test("a refused port bind cannot touch the predecessor's state files", async (t)
 });
 
 test("a dedicated daemon uses its validated scope for state before publishing ready", async (t) => {
-  const b = box(t);
+  // Leave room for the invocation UUID and pathname socket under the suite's TMPDIR.
+  const b = box(t, "sb-");
   const f = instanceFixture(b.root);
   const sockets = new Set();
   const owner = net.createServer((socket) => {

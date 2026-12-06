@@ -23,8 +23,7 @@ import { promisify } from "node:util";
 import { sealedDoctorEnv } from "./_sealed-doctor-env.mjs";
 
 const DOCTOR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "aify-env-doctor.mjs");
-// Port 1 is on fetch's blocked-port list, so a fetch to NOWHERE fails before any connection ("bad port") and the
-// doctor can only call it unanswered. That is what a silent service needs, and never a knowable no.
+// Fetch refuses this port before opening a connection. A registered service still hasn't answered.
 const NOWHERE = "http://127.0.0.2:1";
 const runDoctorFile = promisify(execFile);
 
@@ -70,7 +69,7 @@ for (const phase of ["headers", "body"]) {
   });
 }
 
-function spawnDoctor({ registry, args = [] }) {
+function spawnDoctor({ registry, args = [], endpoint = REFUSED }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aify-doc-"));
   const registryPath = path.join(dir, "services.json");
   if (registry !== undefined) fs.writeFileSync(registryPath, registry);
@@ -81,8 +80,7 @@ function spawnDoctor({ registry, args = [] }) {
     // A home of its own (_sealed-doctor-env.mjs), so the operator's claude login and ~/.aify are not read.
     env: sealedDoctorEnv({
       AIFY_SERVICE_REGISTRY: registryPath,
-      // Refused, so no environment answers and the environment row is a knowable no on every host.
-      AIFY_ENV_ENDPOINT: REFUSED,
+      AIFY_ENV_ENDPOINT: endpoint,
       AIFY_PROBE_TIMEOUT_MS: "300",
     }),
   });
@@ -126,6 +124,25 @@ test("--strict exits non-zero when a check FAILED", () => {
   const res = runDoctor({ registry: undefined, args: ["--strict"] });
   assert.match(res.stdout, /^\s*FAIL\s+environment\b/m, "CONTROL: the failure this exit depends on");
   assert.equal(res.status, 1);
+});
+
+test("a port blocked by fetch is a configuration failure, not evidence to start Env", () => {
+  const res = runDoctor({ endpoint: NOWHERE, args: ["--json", "--strict"] });
+  const row = JSON.parse(res.stdout).checks.find(check => check.id === "environment");
+  assert.equal(row.state, "failed", JSON.stringify(row));
+  assert.match(row.detail, /fetch.*bad port/i);
+  assert.match(row.detail, /127\.0\.0\.2:1\b/);
+  assert.match(row.fix, /choose another port/i);
+  assert.doesNotMatch(row.fix, /start/i);
+  assert.equal(res.status, 1);
+});
+
+test("a refused environment port still reports ECONNREFUSED and advises starting Env", () => {
+  const res = runDoctor({ args: ["--json"] });
+  const row = JSON.parse(res.stdout).checks.find(check => check.id === "environment");
+  assert.equal(row.state, "failed");
+  assert.match(row.detail, /ECONNREFUSED/);
+  assert.match(row.fix, /start one with/i);
 });
 
 test("--strict does NOT exit 0 when a registered service is merely SILENT", () => {

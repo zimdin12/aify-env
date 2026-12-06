@@ -72,7 +72,7 @@ async function knock(url) {
     }
     return { ok: true, body, status: response.status };
   } catch (error) {
-    return { ok: false, error: error.name === "TimeoutError" ? "timed out" : (error.cause?.code ?? error.message) };
+    return { ok: false, error: error.name === "TimeoutError" ? "timed out" : (error.cause?.code ?? error.cause?.message ?? error.message) };
   }
 }
 

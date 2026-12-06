@@ -67,11 +67,12 @@ test("knock turns a timeout into a stated reason rather than an exception", asyn
   assert.deepEqual(result, { ok: false, error: "timed out" });
 });
 
-test("knock reports a connection error by its code", async () => {
-  const refused = Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } });
-  const result = await knock("http://x/y", { fetchImpl: async () => { throw refused; } });
-  assert.equal(result.ok, false);
-  assert.equal(result.error, "ECONNREFUSED");
+test("knock reports the cause code, or the cause message when there is no code", async () => {
+  for (const [cause, reason] of [[{ code: "ECONNREFUSED", message: "refused" }, "ECONNREFUSED"], [new Error("bad port"), "bad port"]]) {
+    const refused = new Error("fetch failed", { cause });
+    const result = await knock("http://x/y", { fetchImpl: async () => { throw refused; } });
+    assert.deepEqual(result, { ok: false, error: reason });
+  }
 });
 
 test("knock treats an unparseable body as no body, not as a failure", async () => {
