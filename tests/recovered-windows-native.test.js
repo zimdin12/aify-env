@@ -36,11 +36,15 @@ ${watcher(rootExpired)}\n`);
   const inputs = () => Object.fromEntries([rootFile, childFile].map(file => [path.basename(file), { present: fs.existsSync(file), sha256: hash(file), body: fs.readFileSync(file, 'utf8') }]));
   const before = inputs(), tree = new KnownWindowsTree({ recordOnly: process.env.AIFY_TEST_RECOVERY_RECORD_ONLY === '1' });
   const env = { HOME: dir, USERPROFILE: dir, SystemRoot: process.env.SystemRoot, PATH: process.env.PATH, TMP: dir, TEMP: dir };
-  const startedAt = Date.now(), root = tree.adopt(spawn(process.execPath, [rootFile], { cwd: dir, env, windowsHide: true, stdio: 'ignore' }));
+  // Windows can report ESRCH before releasing a process's cwd. The detached child inherits this
+  // cwd, so keep both out of the scratch directory. The scripts and markers use absolute paths.
+  const startedAt = Date.now(), root = tree.adopt(spawn(process.execPath, [rootFile], { cwd: ROOT, env, windowsHide: true, stdio: 'ignore' }));
+  let rootClosed = false;
+  root.once('close', () => { rootClosed = true; });
   t.after(async () => {
     fs.writeFileSync(done, 'done');
-    const ended = await until(() => !alive(tree.root) && (!tree.grandchild || !alive(tree.grandchild)), 5000);
-    assert.ok(ended, 'fixture DONE cleanup was not observed; no numeric cleanup is attempted');
+    const ended = await until(() => rootClosed && !alive(tree.root) && (!tree.grandchild || !alive(tree.grandchild)), 5000);
+    assert.ok(ended, 'fixture DONE cleanup did not observe root close and process absence; no numeric cleanup is attempted');
     fs.rmSync(dir, { recursive: true, force: true });
   });
   assert.ok(await until(() => fs.existsSync(pids)), 'owned root really started its detached grandchild');
