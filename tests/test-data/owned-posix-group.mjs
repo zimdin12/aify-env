@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { Runner } from '../../lib/runner.mjs';
 import { PosixProcessGroup } from '../../lib/posix-process-group.mjs';
 import { createShutdown } from '../../lib/shutdown.mjs';
+import { readOwnedPids } from './owned-posix-group-pids.mjs';
 
 assert.equal(process.platform, 'linux', 'NOT_RUN: this rig requires Linux/WSL');
 const [mode, directory, effectMode] = process.argv.slice(2);
@@ -21,9 +22,10 @@ const watch=setInterval(()=>{if(fs.existsSync(done)){clearInterval(watch);proces
 setTimeout(()=>process.exit(91),12000);
 `;
 const worker = `import fs from 'node:fs';import {spawn} from 'node:child_process';
+import {publishOwnedPids} from './owned-posix-group-pids.mjs';
 const [done,file,grand,mode]=process.argv.slice(2);
 const child=spawn(process.execPath,[grand,done,mode],{stdio:['ignore','inherit','inherit'],detached:false});
-child.once('spawn',()=>fs.writeFileSync(file,JSON.stringify({worker:process.pid,grandchild:child.pid})));
+child.once('spawn',()=>publishOwnedPids(file,{worker:process.pid,grandchild:child.pid}));
 if(mode==='pipe-holder')process.on('SIGTERM',()=>{});else process.on('SIGTERM',()=>process.exit(0));
 const watch=setInterval(()=>{if(fs.existsSync(done)){clearInterval(watch);process.exit(0);}},10);
 setTimeout(()=>process.exit(91),12000);
@@ -41,8 +43,10 @@ if [ "$mode" = parent-trap ]; then
 fi
 `;
 for (const [file, body] of [[grandchildFile, grandchild], [workerFile, worker], [launcher, shell]]) fs.writeFileSync(file, body);
+const pidsWriter = path.join(directory, 'owned-posix-group-pids.mjs');
+fs.copyFileSync(new URL('./owned-posix-group-pids.mjs', import.meta.url), pidsWriter);
 const digest = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-const inputFiles = [grandchildFile, workerFile, launcher];
+const inputFiles = [grandchildFile, workerFile, launcher, pidsWriter];
 const before = Object.fromEntries(inputFiles.map(file => [path.basename(file), { present: true, sha256: digest(file), body: fs.readFileSync(file, 'utf8') }]));
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const until = async (probe, ms) => { const deadline = performance.now() + ms; do { if (probe()) return true; await pause(10); } while (performance.now() < deadline); return probe(); };
@@ -65,8 +69,9 @@ try {
   const treeMode = mode.startsWith('shutdown-') ? 'pipe-holder' : mode;
   const handle = await runner.start({ service: 'native-fixture', command: '/bin/bash', args: [launcher, treeMode, workerFile, done, pidsFile, grandchildFile],
     cwd: directory, env: { PATH: '/usr/bin:/bin', HOME: directory }, fileText: shell });
-  assert.ok(await until(() => fs.existsSync(pidsFile), 3000), 'owned descendants reported their PIDs');
-  const pids = { root: handle.pid, ...JSON.parse(fs.readFileSync(pidsFile, 'utf8')) };
+  let descendants;
+  assert.ok(await until(() => (descendants = readOwnedPids(pidsFile)), 3000), 'owned descendants reported their PIDs');
+  const pids = { root: handle.pid, ...descendants };
   const root = stat(pids.root), child = stat(pids.worker), grand = stat(pids.grandchild), self = stat(process.pid);
   assert.equal(root.parent, process.pid); assert.equal(child.parent, root.pid); assert.equal(grand.parent, child.pid);
   for (const row of [root, child, grand]) assert.equal(row.group, root.pid);
