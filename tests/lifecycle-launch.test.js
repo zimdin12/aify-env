@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { FORK_CARRIERS, ManagedLifetimes } from '../lib/managed-lifetimes.mjs';
 import { createCommsPlugin } from '../lib/plugins/aify-comms/index.mjs';
 import { CommsApi } from '../lib/plugins/aify-comms/api.mjs';
 import { LifecycleSync } from '../lib/plugins/aify-comms/lifecycle-sync.mjs';
@@ -24,7 +28,7 @@ async function fixture(patch = {}) {
   const api = { prepareLifecycleLaunch: async (...args) => { events.push(['prepare', ...args]); return { ok: true, launch: { ...launch, ...patch.launch } }; },
     reportLifecycleAttachment: async (...args) => { events.push(['attachment', ...args]); if (patch.attachmentError) throw Error('attachment-lost'); return { ok: true, attachment: args[3] }; },
     terminalOutput: async (id, body) => { posts.push([id, body]); } };
-  const processes = { list: () => [], start: async spec => { events.push(['start', spec]); return { id: 'runner-new', pid: 123, cols: 91, rows: 24, ...patch.started }; },
+  const processes = { list: () => [], start: async spec => { events.push(['start', spec]); return { id: 'runner-new', pid: 123, cols: 91, rows: 24, ...patch.spawn?.(spec), ...patch.started }; },
     subscribe: (id, onOutput, onExit) => { events.push(['subscribe', id]); output = onOutput; exit = onExit; return patch.subscriptionFails ? null : () => { released++; }; } };
   const definitions = { list: async () => ({ storeId: 's', definitions: [{ id: 'a', incarnation: 2, revision: 3, agent: patch.agent ?? agent, problems: [] }] }),
     admitStart: () => { throw Error('adapter must not nest definition lock'); } };
@@ -34,10 +38,124 @@ async function fixture(patch = {}) {
     cwdRoots: patch.cwdRoots ?? (async () => ['C:/sealed/work']), windows: true, withinRoots: workspaceWithinRoots,
     baseEnv: { OWN: 'inherited', STRIP: 'remove', KEEP: 'yes', ...patch.baseEnv }, resolveCandidates: () => ['C:/sealed/rejected', launcher],
     buildSpec: spec => buildStartSpec(spec, { platform: 'linux', dirExists: () => false,
-      readFile: file => file.endsWith('rejected') ? 'not enrolled' : '#!/usr/bin/env node\nHARNESS_WRAPPER_VERSION="1"\n' }),
+      readFile: file => file.endsWith('rejected') ? 'not enrolled' : '#!/usr/bin/env node\nHARNESS_WRAPPER_VERSION="1"\n' + (patch.features ?? '') }),
     sender: createOutputSender({ post: (id, body) => api.terminalOutput(id, body), status: 'attached' }) });
   return { adapter, api, events, posts, handles, output: value => output(value), exit: (...args) => exit(...args), released: () => released };
 }
+
+const SOURCE = 'a0a00000-0000-4000-8000-000000000001';
+const DESTINATION = 'a0a00000-0000-4000-8000-000000000002';
+const readyMarker = 'HARNESS_WRAPPER_LAUNCH_READY="1"';
+const forkMarker = 'HARNESS_WRAPPER_FORK_SESSION="1"';
+const bothMarkers = `${readyMarker}\n${forkMarker}`;
+const forkAgent = { ...agent, harness: 'claude', env: { aify_fork_from_handle: SOURCE } };
+const spawnRequest = { ...request, action: 'spawn' };
+const ordinaryArgs = [launcher, '--aify-agent', 'a', '--auto'];
+const forkLaunch = { runtime: 'claude-code', argv: [], sessionHandle: DESTINATION,
+  env: { AIFY_FORK_FROM_HANDLE: SOURCE, _aify_fork_source: SOURCE, aify_session_handle: SOURCE, CLAUDE_SESSION_ID: SOURCE },
+  fork: { sourceHandle: SOURCE, argv: ordinaryArgs } };
+
+function nativeFixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'env-fork-admission-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const parent = path.join(dir, `${SOURCE}.jsonl`), child = path.join(dir, `${DESTINATION}.jsonl`);
+  const history = Buffer.from('original fixture history\n');
+  fs.writeFileSync(parent, history);
+  const children = [];
+  const launches = new ManagedLifetimes({ managedHost: () => ({ instance: 'fixture', url: 'http://127.0.0.1:1',
+    host: { startManaged() {}, endManaged() { return {}; } } }) });
+  const spawn = spec => {
+    const birth = launches.spawn(spec, actual => {
+      children.push(actual);
+      if (actual.env?.AIFY_FORK_FROM_HANDLE === SOURCE) fs.copyFileSync(parent, child, fs.constants.COPYFILE_EXCL);
+      else fs.writeFileSync(child, 'unexpected fresh start');
+      const token = actual.env?.AIFY_LAUNCH_READY_TOKEN;
+      if (token) assert.equal(launches.acknowledgeLauncher(spec.agentId, { token,
+        lifetime: actual.env.AIFY_LIFETIME, instance: actual.env.AIFY_ENV_INSTANCE }), true);
+      return { pid: 123 };
+    });
+    return { launcherReady: birth.readiness };
+  };
+  const untouched = () => {
+    assert.equal(children.length, 0, 'a refusal reached the child creation port');
+    assert.equal(fs.existsSync(child), false, 'a refusal wrote a child transcript');
+    assert.deepEqual(fs.readFileSync(parent), history, 'a refusal changed the parent transcript');
+  };
+  return { children, spawn, untouched, transcripts: () => [fs.readFileSync(parent), fs.readFileSync(child)], history };
+}
+
+test('fork-only launch selects the new child once through the bound spawn', async t => {
+  const native = nativeFixture(t);
+  const f = await fixture({ agent: forkAgent, launch: forkLaunch, features: bothMarkers, spawn: native.spawn });
+  let prepared;
+  try { prepared = await f.adapter.prepare('e', spawnRequest, forkAgent); }
+  catch (error) { native.untouched(); throw error; }
+  await f.adapter.start('e', prepared, runLocked);
+  await assert.rejects(f.adapter.start('e', prepared, runLocked), /lifecycle-launch-not-prepared/);
+  assert.equal(native.children.length, 1);
+  const { args, env } = native.children[0];
+  assert.deepEqual(args, ordinaryArgs.slice(1));
+  assert.equal(env.AIFY_FORK_FROM_HANDLE, SOURCE);
+  assert.equal(env.AIFY_SESSION_HANDLE, DESTINATION);
+  assert.equal(env.CLAUDE_SESSION_ID, DESTINATION);
+  assert.deepEqual(Object.entries(env).filter(([, value]) => value === SOURCE), [['AIFY_FORK_FROM_HANDLE', SOURCE]]);
+  assert.deepEqual(native.transcripts(), [native.history, native.history]);
+  f.handles.forget('t');
+});
+
+test('a fork refuses an older or unbound launcher before a child or transcript exists', async t => {
+  for (const features of [readyMarker, forkMarker, `${bothMarkers}\n${forkMarker}`]) {
+    const native = nativeFixture(t);
+    const f = await fixture({ agent: forkAgent, launch: forkLaunch, features, spawn: native.spawn });
+    const prepared = await f.adapter.prepare('e', spawnRequest, forkAgent);
+    const refusal = await f.adapter.start('e', prepared, runLocked).then(() => null, error => error);
+    native.untouched();
+    assert.match(refusal?.message ?? '', /launcher fork capability/);
+  }
+});
+
+test('a fork refuses malformed or foreign intent rather than emitting any launch', async t => {
+  const native = nativeFixture(t);
+  for (const [wire, row, defined] of [
+    [{ ...forkLaunch, argv: ordinaryArgs }, spawnRequest, forkAgent],
+    [{ ...forkLaunch, fork: null }, spawnRequest, forkAgent],
+    [{ ...forkLaunch, fork: { ...forkLaunch.fork, sourceHandle: DESTINATION.toUpperCase() } }, spawnRequest, forkAgent],
+    [{ ...forkLaunch, fork: { ...forkLaunch.fork, sourceHandle: 'not-a-uuid' } }, spawnRequest, forkAgent],
+    [forkLaunch, { ...spawnRequest, action: 'restart' }, forkAgent],
+    [forkLaunch, { ...spawnRequest, expectedLifetime: 'previous-child' }, forkAgent],
+    [{ ...forkLaunch, runtime: 'hermes' }, spawnRequest, agent],
+  ]) {
+    const f = await fixture({ agent: defined, launch: wire, features: bothMarkers, spawn: native.spawn });
+    await assert.rejects(f.adapter.prepare('e', row, defined), /lifecycle-fork-binding-invalid/);
+    assert.ok(!f.events.some(([event]) => event === 'start'));
+    native.untouched();
+  }
+});
+
+for (const [kind, harness, runtime, action, args] of [
+  ['restart', 'claude', 'claude-code', 'restart', [...ordinaryArgs, '--resume', DESTINATION]],
+  ['resume', 'claude', 'claude-code', 'start', [...ordinaryArgs, '--resume', DESTINATION]],
+  ['Codex spawn', 'codex', 'codex', 'spawn', ordinaryArgs],
+  ['Hermes spawn', 'hermes', 'hermes', 'spawn', ordinaryArgs],
+]) test(`${kind} cannot pass an ambient fork source to its child`, async t => {
+  const native = nativeFixture(t);
+  const bound = { ...forkAgent, harness };
+  const f = await fixture({ agent: bound, launch: { runtime, argv: args, env: { AIFY_FORK_FROM_HANDLE: SOURCE } },
+    baseEnv: { Aify_Fork_From_Handle: SOURCE }, features: bothMarkers, spawn: native.spawn });
+  await f.adapter.start('e', await f.adapter.prepare('e', { ...request, action }, bound), runLocked);
+  const { args: received, env } = native.children[0];
+  assert.equal([...received, ...Object.values(env)].includes(SOURCE), false, 'child received the raw source handle');
+  assert.deepEqual(received, args.slice(1));
+  f.handles.forget('t');
+});
+
+test('a resident start cannot pass an ambient fork source to its child', t => {
+  assert.deepEqual(FORK_CARRIERS, ['AIFY_FORK_FROM_HANDLE', '_AIFY_FORK_SOURCE']);
+  const native = nativeFixture(t);
+  native.spawn({ args: ['--aify-agent', 'resident'], env: { aify_fork_from_handle: SOURCE } });
+  const { args, env } = native.children[0];
+  assert.equal([...args, ...Object.values(env)].includes(SOURCE), false, 'resident received the raw source handle');
+});
 
 test('attachment transport reaches an integer-accepting service consumer', async () => {
   const f = await fixture(); const bodies = [];

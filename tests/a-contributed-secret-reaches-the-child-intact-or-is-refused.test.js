@@ -47,11 +47,12 @@ const windowsBashSpec = (request) => buildStartSpec({ ...request, service: "aify
  * One defined start through route A, whose definition names `name` and whose contributor answers `value` for it, on a
  * real Runner whose `branch` seam ("terminal" or "piped") records what the child is handed.
  */
-async function start({ name, value = VALUE, branch = "terminal", buildSpec = directSpec }) {
+async function start({ name, value = VALUE, branch = "terminal", buildSpec = directSpec, unscoped = false }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "aify-child-env-"));
   const store = new DefinitionStore({ dir: path.join(root, "definitions"), lockWaitMs: 300 });
   await store.set("lead", { name: "Lead", role: "coder", harness: "claude", mode: "managed", workspace: slashed(root), model: "",
-    effort: "", instructions: "", env: {}, herdrSpace: false, secrets: { project: "p1", names: [name] } }, { installed: ALL });
+    effort: "", instructions: "", env: {}, herdrSpace: false,
+    ...(unscoped ? {} : { secrets: { project: "p1", names: [name] } }) }, { installed: ALL });
   const { storeId } = await store.list();
   const aifyHome = path.join(root, "aify-home");
   fs.mkdirSync(aifyHome);
@@ -87,7 +88,7 @@ async function start({ name, value = VALUE, branch = "terminal", buildSpec = dir
     cwdRoots: [slashed(root)], windows: WINDOWS, withinRoots: workspaceWithinRoots,
     buildSpec, resolveCandidates: () => [launch.argv[0]], baseEnv: { KEEP: "inherited" },
     admitStart: automaticStartAdmission({ definitions: store, agents }), definitionFor: (l) => store.boundReading(l),
-    spawnEnv: () => [{ service: "aify-dashboard", field: "secrets", async contribute() { return { env: { [name]: value } }; } }],
+    spawnEnv: () => [{ service: "aify-dashboard", ...(unscoped ? {} : { field: "secrets" }), async contribute() { return { env: { [name]: value } }; } }],
   });
   for (const { id } of runner.list()) runner.release?.(id);
   return { result, reports, children };
@@ -128,6 +129,13 @@ for (const branch of ["terminal", "piped"]) {
     });
   }
 }
+
+test("a contributed value cannot occupy the host-only fork carrier", async () => {
+  const name = "aify_fork_from_handle";
+  const run = await start({ name, unscoped: true });
+  assert.deepEqual(outcomeFor(run, name), { refused: REFUSED("a variable a plugin set") });
+  assert.equal(run.children.length, 0);
+});
 
 test("A SECRET NAMED PATH, through a Windows bash launcher with the toolchain present: intact at the child, or refused before it", async (t) => {
   // The conditional case: the production builder prefixes the toolchain onto PATH. The rule is checked live first, on
