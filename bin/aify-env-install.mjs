@@ -108,9 +108,11 @@ async function runChain(plan) {
       return connectRecorded(process.execPath, args, { env, input: stdin ? stdinKey : undefined,
         drop: drop && { name, requested: drop } });
     },
-    render: async (client, endpoint, { without }) => {
-      let owner = ["--endpoint", endpoint];
-      if (endpoint === null) {
+    render: async (client, coordinator, { without }) => {
+      let owner;
+      if (coordinator) {
+        owner = ["--service", coordinator.name, "--endpoint", coordinator.url];
+      } else {
         const dest = path.join(home, ".local", "bin");
         // Connect already refreshes eligible render records. Never replace an existing launcher's mode.
         try {

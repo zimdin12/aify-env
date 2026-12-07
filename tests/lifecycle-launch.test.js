@@ -208,8 +208,9 @@ test('claimed lifecycle gives the bound definition priority over inheritance wit
   const bound = { ...agent, role: 'reviewer', env: { demo: 'definition', DEFINITION_ONLY: 'bound-value',
     claude_session_id: 'definition-cannot-select-a-session', CLAUDE_CODE_CHILD_SESSION: 'never-restore' } };
   const wireEnv = { demo: 'definition', CLAUDE_SESSION_ID: 'wire-session', AIFY_AGENT_ROLE: 'wire-role',
-    AIFY_MANAGED_MODEL: 'wire-model', AIFY_MANAGED_EFFORT: 'high', AIFY_HERMES_FRESH_CONTEXT: '1' };
+    AIFY_COMMS_AGENT_ID: 'wire-legacy-id', AIFY_MANAGED_MODEL: 'wire-model', AIFY_MANAGED_EFFORT: 'high', AIFY_HERMES_FRESH_CONTEXT: '1' };
   const f = await fixture({ agent: bound, baseEnv: { DEMO: 'host-value', aify_comms_agent_role: 'host-role',
+    aify_comms_agent_id: 'host-id',
     CLAUDE_CODE_CHILD_SESSION: 'host-child' }, launch: { env: wireEnv, unsetEnv: ['STRIP', 'CLAUDE_CODE_CHILD_SESSION'] } });
   const { spec } = await f.adapter.prepare('e', request, bound);
   if (process.platform === 'win32') {
@@ -222,8 +223,9 @@ test('claimed lifecycle gives the bound definition priority over inheritance wit
   assert.equal(Object.hasOwn(spec.env, 'DEMO'), false, 'Windows folds collisions with the bound names');
   assert.equal(spec.env.demo, 'definition');
   assert.equal(spec.env.DEFINITION_ONLY, 'bound-value');
-  assert.equal(spec.env.AIFY_COMMS_AGENT_ROLE, 'reviewer');
-  assert.equal(Object.hasOwn(spec.env, 'aify_comms_agent_role'), false);
+  assert.equal(Object.hasOwn(spec.env, 'AIFY_COMMS_AGENT_ROLE'), false, 'Env must not supply a legacy role');
+  assert.equal(Object.hasOwn(spec.env, 'aify_comms_agent_role'), false, 'the host role alias must not leak');
+  assert.equal(Object.hasOwn(spec.env, 'aify_comms_agent_id'), false, 'the host ID alias must not leak');
   assert.equal(Object.hasOwn(spec.env, 'CLAUDE_CODE_CHILD_SESSION'), false, 'wire unset wins over a definition');
   assert.equal(Object.hasOwn(spec.env, 'claude_session_id'), false, 'wire session spelling wins without a case variant');
   for (const [key, value] of Object.entries(wireEnv)) assert.equal(spec.env[key], value, key);

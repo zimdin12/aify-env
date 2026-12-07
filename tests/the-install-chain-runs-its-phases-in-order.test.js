@@ -30,7 +30,7 @@ function host({ present = [], connectExit = 0, env = {}, installer = { path: "/s
     installerSkillHandoff: () => null,
     runInstaller: async (file, args, opts = {}) => { calls.push(["installer", file, ...args]); if (args[0] === "--assets-only") calls.push(["without", ...(opts.without ?? [])]); calls.push(["quiet", args[0], opts.quiet === true]); if (assetsWrite && args[0] === "--assets-only") registry.bytes = "R2"; return args[0] === "--assets-only" ? assetsExit : 0; },
     connect: async (c) => { calls.push(["connect", c.name, c.keys.map((k) => `${k.field}=${k.file}`).join()]); return { status: connectExit, installed: installed[c.name] ?? {} }; },
-    render: async (client, url) => { calls.push(["render", client, url]); return 0; },
+    render: async (client, coordinator) => { calls.push(["render", client, coordinator]); return 0; },
     cliPresent: (client) => present.includes(client),
     packageAssets: async (name, url, approve, accepted) => { calls.push(["packageAssets", name, accepted]); return pkgAssets; },
     registryHash: async () => { calls.push(["registryHash"]); return registry.bytes; },
@@ -44,6 +44,7 @@ test("render comes after connect, and a selected client whose CLI is absent fail
   const { exit, report } = await new InstallChain(plan("--no-prompt"), io).run();
   const order = calls.map((c) => c[0]);
   assert.ok(order.indexOf("connect") < order.indexOf("render"), `render before connect: ${order}`);
+  assert.deepEqual(calls.find(([phase]) => phase === "render"), ["render", "claude", { name: LAUNCHER_SERVICE, url: "http://comms.test:8800" }]);
   assert.ok(order.indexOf("installer") < order.indexOf("connect"), "acquire before connect");
   assert.deepEqual(calls.find((c) => c[0] === "installer"), ["installer", "/src/install.sh", "--acquire-only", "http://comms.test:8800"]);
   assert.deepEqual(report.pending, ["claude: pending (CLI absent)"]);

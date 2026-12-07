@@ -26,14 +26,13 @@ test('local starts strip or replace every parent field comms and wrapper declare
     return match.slice(1, -1).split(' ');
   });
 
-  // No definition variables, contributors or ambient env: only actual composer assignments
-  // can satisfy a peer rule without putting the name in the core strip list.
+  const names = [...new Set([...LOCAL_START_NEVER_INHERITED, ...commsNames, ...wrapperNames])];
+  const parentValue = 'fixture-parent-session';
+  const baseEnv = Object.fromEntries(names.map(name => [name, parentValue]));
   const agent = { id: 'fixture', harness: 'claude', role: 'worker', mode: 'managed', workspace: '/fixture', env: {} };
   const spec = await composeDefinedLaunch(agent, { agentId: 'fixture', storeId: 'store', expectedIncarnation: 1, expectedRevision: 1 }, {
-    definitions: { boundReading: () => ({ agent }) }, checkCwd: () => {}, baseEnv: {}, platform: 'linux',
+    definitions: { boundReading: () => ({ agent }) }, checkCwd: () => {}, baseEnv, platform: 'linux',
     resolve: () => ['/fixture/claude-aify'], readFile: () => '#!/usr/bin/env node\nHARNESS_WRAPPER_VERSION="1"\n',
   });
-  const covered = new Set([...LOCAL_START_NEVER_INHERITED, ...Object.keys(spec.env)]);
-  const missing = [...new Set([...commsNames, ...wrapperNames])].filter(name => !covered.has(name));
-  assert.deepEqual(missing, [], 'local start leaves newly declared peer fields inherited');
+  assert.deepEqual(names.filter(name => spec.env[name] === parentValue), [], 'local start leaves peer fields inherited');
 });

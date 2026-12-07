@@ -78,7 +78,8 @@ async function rig(t, { contributor = null, needsSecrets = false, beforeSpawn = 
       residents: { ...boot.state.residents, identity: id => state.rawIdentity(id) } }),
     lifecycle: options => createAgentLifecyclePorts({ ...options, localLaunch: { platform: 'linux',
       resolve: name => { assert.equal(name, 'claude-aify'); return [launcher]; },
-      baseEnv: { PATH: '', aify_agent_id: 'parent', CLAUDE_SESSION_ID: 'parent', AIFY_AGENT_LEASE: 'parent',
+      baseEnv: { PATH: '', aify_agent_id: 'parent', aify_comms_agent_id: 'parent', AIFY_COMMS_AGENT_ROLE: 'parent',
+        CLAUDE_SESSION_ID: 'parent', AIFY_AGENT_LEASE: 'parent',
         CLAUDE_CODE_CHILD_SESSION: '1', aify_definition_revision: '77', AIFY_DEFINITION_INCARNATION: '42',
         AIFY_CHANNEL_ROUTE: 'parent-route', PI_SESSION_ID: 'parent', OMP_SESSION_ID: 'parent', AIFY_PI_SESSION_ID: 'parent' },
     } }),
@@ -135,9 +136,11 @@ for (const registered of [false, true]) test(`a local defined start works with $
   assert.equal(spec.service, 'aify-env');
   assert.equal(spec.cwd, f.home);
   assert.equal(spec.env.AIFY_AGENT_ID, 'lead');
+  assert.equal(spec.env.AIFY_AGENT_ROLE, 'coder');
   assert.equal(spec.env.AIFY_SESSION_MODE, 'managed');
-  for (const name of ['aify_agent_id', 'CLAUDE_SESSION_ID', 'AIFY_AGENT_LEASE', 'CLAUDE_CODE_CHILD_SESSION',
-    'aify_definition_revision', 'AIFY_DEFINITION_INCARNATION', 'AIFY_CHANNEL_ROUTE', 'PI_SESSION_ID', 'OMP_SESSION_ID', 'AIFY_PI_SESSION_ID']) {
+  for (const name of ['aify_agent_id', 'aify_comms_agent_id', 'AIFY_COMMS_AGENT_ID', 'AIFY_COMMS_AGENT_ROLE',
+    'CLAUDE_SESSION_ID', 'AIFY_AGENT_LEASE', 'CLAUDE_CODE_CHILD_SESSION', 'aify_definition_revision',
+    'AIFY_DEFINITION_INCARNATION', 'AIFY_CHANNEL_ROUTE', 'PI_SESSION_ID', 'OMP_SESSION_ID', 'AIFY_PI_SESSION_ID']) {
     assert.equal(name in spec.env, false, `local launch inherited ${name} from its parent`);
   }
   assert.equal(spec.env.DEMO, 'definition');

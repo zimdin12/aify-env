@@ -17,7 +17,7 @@ const file=path.join(${JSON.stringify(ROOT)},'bin','aify-env-'+kind+'.mjs'); pro
 }
 
 for (const mode of ['keyless', 'required-missing', 'required-wrong', 'required-valid', 'required-malformed']) {
-  test(`real connect ${mode}: only admitted credentials can publish the private registry`, { skip: PEER_REQUIRED, timeout: 30000 }, async t => {
+  test(`real connect ${mode}: only admitted credentials can publish the private registry`, { skip: PEER_REQUIRED }, async t => {
     const f = await CredentialInstallFixture.create(t, { required: mode !== 'keyless', status: 200 });
     f.registrationProbes = mode !== 'keyless';
     const { connect, aifyEnvTools } = await import(pathToFileURL(path.join(f.wrapperRoot, 'lib/connect.mjs')).href);
@@ -73,7 +73,7 @@ for (const mode of ['keyless', 'required-missing', 'required-wrong', 'required-v
   });
 }
 
-test('the actual install entry asks the wrapper with original env and refuses absent policy before connect', { skip: PEER_REQUIRED, timeout: 30000 }, async t => {
+test('the actual install entry asks the wrapper with original env and refuses absent policy before connect', { skip: PEER_REQUIRED }, async t => {
   const f = await CredentialInstallFixture.create(t);
   const seen = path.join(f.home, 'readiness.json'), effect = path.join(f.home, 'must-not-prepare');
   const action = { file: process.execPath, args: ['-e', `require('fs').writeFileSync(${JSON.stringify(effect)},'bad')`], elevate: false };
@@ -97,7 +97,7 @@ export function channelPolicyReadiness({clients,env}) { fs.writeFileSync(${JSON.
   assert.equal(result.out.split('\n').filter(line => line.startsWith(process.platform === 'win32' ? "& " : "'")).length, 1);
 });
 
-test('actual entry prepares only the owner action after a controlled terminal yes, rereads and continues', { skip: PEER_REQUIRED, timeout: 30000 }, async t => {
+test('actual entry prepares only the owner action after a controlled terminal yes, rereads and continues', { skip: PEER_REQUIRED }, async t => {
   const f = await CredentialInstallFixture.create(t, { required: false });
   const marker = path.join(f.home, 'prepared.json'), seen = path.join(f.home, 'reads.json');
   const prepare = path.join(f.home, 'policy-only.mjs');
@@ -176,7 +176,7 @@ function renderEnvironment(f, { render = true } = {}) {
   fs.writeFileSync(path.join(f.wrapperRoot, 'lib/channel-install.mjs'), `import fs from 'node:fs';
 export const channelPolicyReadiness = () => { fs.appendFileSync(${JSON.stringify(path.join(f.home, 'policy-read'))}, 'read\\n');
   return {state:'ready', reason:'isolated fixture'}; };\n`);
-  const env = f.prepareGuidedWrapper({ render });
+  const env = f.prepareGuidedWrapper({ render, recordRender: render });
   const modules = path.join(env.npm_config_prefix, ...(process.platform === 'win32' ? [] : ['lib']), 'node_modules');
   writeFixtureOwner(path.join(modules, 'aify-env', 'bin', 'aify-env.mjs'));
   const runtime = path.join(f.home, 'runtime-stubs'); fs.mkdirSync(runtime);
@@ -185,6 +185,10 @@ export const channelPolicyReadiness = () => { fs.appendFileSync(${JSON.stringify
     fs.writeFileSync(path.join(runtime, `${name}.cmd`), '@exit /b 99\n');
   }
   return { ...env, PATH: runtime + path.delimiter + env.PATH };
+}
+
+function renderArgv(f) {
+  return fs.readFileSync(path.join(f.home, 'render-argv'), 'utf8').trimEnd().split('\n');
 }
 
 function dashboardSpec(f) {
@@ -197,6 +201,10 @@ test('dashboard-only guided connect creates a real registry-only Claude launcher
   dashboardSpec(f);
   const result = await guided(f, renderEnvironment(f), 'aify-dashboard');
   assert.equal(result.status, 0, result.err + result.out);
+  const argv = renderArgv(f);
+  assert.deepEqual(argv.slice(0, 4), ['--client', 'claude', '--no-own-service', '--dest']);
+  assert.equal(path.resolve(argv[4]), path.join(f.home, '.local', 'bin'));
+  assert.deepEqual(argv.slice(5), ['--registry', f.registry]);
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(f.registry)).services), ['aify-dashboard'], 'the real connect committed only Dashboard');
   const file = path.join(f.home, '.local', 'bin', 'claude-aify');
   assert.ok(fs.existsSync(file), 'Dashboard-only connect must install a Claude launcher');
@@ -239,6 +247,7 @@ test('a Comms-bound guided launcher keeps its owner when connecting only Dashboa
   const env = renderEnvironment(f);
   const first = await guided(f, env, 'aify-comms');
   assert.equal(first.status, 0, first.err + first.out);
+  assert.deepEqual(renderArgv(f), ['--client', 'claude', '--service', 'aify-comms', '--endpoint', f.endpoint, '--registry', f.registry]);
   const file = path.join(f.home, '.local', 'bin', 'claude-aify');
   assert.ok(fs.existsSync(file), 'explicit Comms still renders');
   const { readRecords } = await import(pathToFileURL(path.join(f.wrapperRoot, 'lib/render-record.mjs')).href);

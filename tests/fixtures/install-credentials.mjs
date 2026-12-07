@@ -74,11 +74,17 @@ export class CredentialInstallFixture {
   }
   defaultRef() { return defaultCredentialRef('aify-comms'); }
   // CLI tests pass through bootstrap. Pack the already configured fixture and let real npm own its global bins.
-  prepareGuidedWrapper({ render = false } = {}) {
+  prepareGuidedWrapper({ render = false, recordRender = false } = {}) {
     const source = path.join(this.home, 'wrapper-source');
     for (const dir of ['lib', 'bin']) fs.cpSync(path.join(this.wrapperRoot, dir), path.join(source, dir), { recursive: true });
     if (render) for (const entry of ['install.sh', 'render.sh', 'VERSION', 'wrappers']) {
       fs.cpSync(path.join(process.env.AIFY_WRAPPER_REPO, entry), path.join(source, entry), { recursive: true });
+    }
+    if (render && recordRender) {
+      const installer = path.join(source, 'install.sh');
+      const script = fs.readFileSync(installer, 'utf8');
+      assert.match(script, /^#![^\n]*\n/);
+      fs.writeFileSync(installer, script.replace(/^(#![^\n]*\n)/, '$1printf \'%s\\n\' "$@" > "$HOME/render-argv"\n'));
     }
     fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({ name: 'aify-wrapper', version: '0.0.0', type: 'module',
       bin: { 'aify-wrapper-check': 'bin/aify-wrapper-check.mjs' } }));
