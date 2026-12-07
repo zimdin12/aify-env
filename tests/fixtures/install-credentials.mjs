@@ -68,6 +68,14 @@ export class CredentialInstallFixture {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify({ version: 1, services }));
   }
+  // A channel already written by the service installer, not an artifact this fixture offers for admission.
+  commsChannelEntry() {
+    const server = 'aify-comms-channel';
+    const script = path.join(this.home, 'claude-channel.js');
+    fs.writeFileSync(script, 'throw new Error("a render must not start the fixture channel");\n');
+    return { endpoint: this.endpoint, channel: { server, plugin: 'aify-channel@aify-local' },
+      mcp: [{ name: server, command: process.execPath, args: [script] }] };
+  }
   target(over = {}) { return { name: 'aify-comms', endpoint: this.endpoint, keyEnv: ['FIXTURE_SERVICE_KEY'], ...over }; }
   async store(ref = 'non-default.key', value = KEY) {
     const result = await writeCredentialFile({ root: this.root, ref, value }); assert.equal(result.ok, true, result.detail); return ref;

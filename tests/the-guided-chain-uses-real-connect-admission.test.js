@@ -107,7 +107,7 @@ test('actual entry prepares only the owner action after a controlled terminal ye
 export function channelPolicyReadiness({clients,env}) { const p=${JSON.stringify(seen)};const n=fs.existsSync(p)?JSON.parse(fs.readFileSync(p)):0;fs.writeFileSync(p,JSON.stringify(n+1));return fs.existsSync(${JSON.stringify(marker)})?{state:'ready',command:null,reason:'prepared'}:${JSON.stringify({ state: 'needs-action', command: action, reason: 'fixture absent' })}; }\n`);
   // A fixture connect marks its own publication. Real connect admission is covered in the cases above.
   fs.writeFileSync(path.join(f.wrapperRoot, 'bin/aify-wrapper-connect.mjs'), `import fs from 'node:fs';import path from 'node:path';
-const a=process.argv.slice(2),r=a[a.indexOf('--registry')+1],o=a[a.indexOf('--report-file')+1];fs.mkdirSync(path.dirname(r),{recursive:true});fs.writeFileSync(r,JSON.stringify({version:1,services:{[a[0]]:{endpoint:a[1]}}}));fs.writeFileSync(o,JSON.stringify({installed:[]}));\n`);
+const a=process.argv.slice(2),r=a[a.indexOf('--registry')+1],o=a[a.indexOf('--report-file')+1];fs.mkdirSync(path.dirname(r),{recursive:true});fs.writeFileSync(r,JSON.stringify({version:1,services:{[a[0]]:{...${JSON.stringify(f.commsChannelEntry())},endpoint:a[1]}}}));fs.writeFileSync(o,JSON.stringify({installed:[]}));\n`);
   const answers = path.join(f.home, 'answers'), terminalOut = path.join(f.home, 'terminal-out');
   fs.writeFileSync(answers, 'yes\n');
   const preload = path.join(f.home, 'controlled-terminal.mjs');
@@ -244,9 +244,14 @@ for (const declarations of [false, true]) {
 test('a Comms-bound guided launcher keeps its owner when connecting only Dashboard later', { skip: PEER_REQUIRED, timeout: 60000 }, async t => {
   const f = await CredentialInstallFixture.create(t, { required: false, probe: false });
   f.spec.secrets = [];
+  // The actual connect keeps the service installer's channel and stdio row on reconnect.
+  const channelEntry = f.commsChannelEntry();
+  f.writeRegistry({ 'aify-comms': channelEntry });
   const env = renderEnvironment(f);
   const first = await guided(f, env, 'aify-comms');
   assert.equal(first.status, 0, first.err + first.out);
+  const { channel, mcp } = JSON.parse(fs.readFileSync(f.registry, 'utf8')).services['aify-comms'];
+  assert.deepEqual({ channel, mcp }, { channel: channelEntry.channel, mcp: channelEntry.mcp });
   assert.deepEqual(renderArgv(f), ['--client', 'claude', '--service', 'aify-comms', '--endpoint', f.endpoint, '--registry', f.registry]);
   const file = path.join(f.home, '.local', 'bin', 'claude-aify');
   assert.ok(fs.existsSync(file), 'explicit Comms still renders');
