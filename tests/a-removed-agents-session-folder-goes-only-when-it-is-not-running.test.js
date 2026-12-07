@@ -45,6 +45,10 @@ const tempDir = (t, prefix) => {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 };
+async function stopFixtureDaemon(child) {
+  if (child?.exitCode !== null || child.signalCode !== null) return;
+  await new Promise((resolve) => { child.once("exit", resolve); child.kill(); });
+}
 /** A sessions root holding a folder per name, each with the files the launcher writes. */
 function rootWith(t, names) {
   const root = path.join(tempDir(t, "aify-sessions-"), "sessions");
@@ -59,6 +63,7 @@ const listing = (ids, more = {}) => ({ definitions: ids.map((id) => ({ id, agent
   enumerationFailed: null, ...more });
 const agent = (id, home) => ({ id, name: id, role: "worker", harness: "claude", mode: "managed", workspace: home, model: "",
   effort: "", instructions: "", env: {}, herdrSpace: false });
+const definitionsWith = (...ids) => ({ withLifecycleDefinition: async (work) => work(listing(ids)) });
 
 test("the rule: a folder goes only with no definition and no live process; unknown keeps it", () => {
   assert.deepEqual(sessionFolderVerdict({ defined: false, identity: STOPPED }), { remove: true, reason: "not-running" });
@@ -77,7 +82,7 @@ test("the rule: a folder goes only with no definition and no live process; unkno
 test("forget: running kept, stopped removed, unknown kept, defined kept, and nothing outside an agent's own folder", async (t) => {
   const root = rootWith(t, ["running", "stopped", "unknown", "defined", "_pid-12"]);
   const identities = { running: RUNNING, stopped: STOPPED, unknown: { ...STOPPED, unknown: true }, defined: STOPPED };
-  const folders = new SessionFolders({ root, definitions: { list: async () => listing(["defined"]) },
+  const folders = new SessionFolders({ root, definitions: definitionsWith("defined"),
     // Any other name reads as stopped, so only the id rule can keep `_pid-12` and `..`.
     identity: async (id) => identities[id] ?? STOPPED });
   assert.deepEqual(await folders.forget("running"), { agentId: "running", removed: false, reason: "running" });
@@ -92,17 +97,46 @@ test("forget: running kept, stopped removed, unknown kept, defined kept, and not
 
 test("a store or an identity that cannot answer keeps the folder", async (t) => {
   const root = rootWith(t, ["gone"]);
-  const throwing = new SessionFolders({ root, definitions: { list: async () => { throw new Error("locked"); } }, identity: async () => STOPPED });
+  const throwing = new SessionFolders({ root, definitions: { withLifecycleDefinition: async () => { throw new Error("locked"); } }, identity: async () => STOPPED });
   assert.equal((await throwing.forget("gone")).reason, "definitions-unknown");
-  const silent = new SessionFolders({ root, definitions: { list: async () => listing([]) }, identity: async () => { throw new Error("no"); } });
+  const silent = new SessionFolders({ root, definitions: definitionsWith(), identity: async () => { throw new Error("no"); } });
   assert.equal((await silent.forget("gone")).reason, "identity-unknown");
   assert.ok(fs.existsSync(path.join(root, "gone")));
+});
+
+test("a definition writer cannot commit between the folder check and its removal", async (t) => {
+  const root = rootWith(t, ["worker"]);
+  const dir = path.join(path.dirname(root), "definitions");
+  const reader = new DefinitionStore({ dir });
+  const writer = new DefinitionStore({ dir });
+  const lock = path.join(dir, ".lock");
+  const definition = path.join(dir, "worker.json");
+  const folder = path.join(root, "worker");
+  const removals = [];
+  let write;
+  const folders = new SessionFolders({ root, definitions: reader,
+    identity: async () => {
+      const sweepHoldsLock = fs.existsSync(lock);
+      write = writer.set("worker", agent("worker", root), { installed: INSTALLED });
+      // On the old path the writer can commit now. On the fixed path it queues behind the sweep.
+      if (!sweepHoldsLock) await write;
+      return STOPPED;
+    },
+    files: { existsSync: fs.existsSync, rmSync: (target) => removals.push({ target, defined: fs.existsSync(definition) }) },
+  });
+  assert.equal(definedIn(await reader.list(), "worker"), false, "CONTROL: the folder starts undefined");
+  try { assert.equal((await folders.forget("worker")).removed, true); }
+  finally { await write; }
+  assert.equal(definedIn(await reader.list(), "worker"), true, "CONTROL: the competing definition committed");
+  assert.deepEqual(removals, [{ target: folder, defined: false }], "the sweep attempted deletion after the definition committed");
+  assert.equal((await folders.forget("worker")).reason, "defined");
+  assert.equal(removals.length, 1, "CONTROL: the sweep does not touch an already defined folder");
 });
 
 test("reconcile asks about every agent's folder, and only folders", async (t) => {
   const root = rootWith(t, ["left", "kept", "_pid-7"]);
   fs.writeFileSync(path.join(root, "stray"), "not a folder");
-  const folders = new SessionFolders({ root, definitions: { list: async () => listing(["kept"]) }, identity: async () => STOPPED });
+  const folders = new SessionFolders({ root, definitions: definitionsWith("kept"), identity: async () => STOPPED });
   const results = await folders.reconcile();
   assert.deepEqual(results.map((r) => [r.agentId, r.removed]).sort(), [["kept", false], ["left", true]]);
   assert.deepEqual(fs.readdirSync(root).sort(), ["_pid-7", "kept", "stray"]);
@@ -237,8 +271,10 @@ test("the route and the command: what `agents remove` says about the folder", as
 });
 
 test("A REAL DAEMON: its start removes what was left, keeps the rest, and answers the command after a removal", async (t) => {
+  let child;
+  t.after(() => stopFixtureDaemon(child));
   const scratch = tempDir(t, "aify-session-daemon-");
-  const env = sealedDaemonEnv({ AIFY_SERVICE_REGISTRY: path.join(scratch, "no-registry.json"),
+  const env = sealedDaemonEnv({ HOME: scratch, USERPROFILE: scratch, AIFY_SERVICE_REGISTRY: path.join(scratch, "no-registry.json"),
     AIFY_ENV_PROCESS_RECORD: path.join(scratch, "owned.json") });
   const home = env.USERPROFILE;
   const root = sessionsRoot(home);
@@ -246,13 +282,10 @@ test("A REAL DAEMON: its start removes what was left, keeps the rest, and answer
   const store = new DefinitionStore({ dir: path.join(home, ".aify", "agent-definitions") });
   await store.set("kept", agent("kept", home), { installed: INSTALLED });
 
-  const child = spawn(process.execPath, [DAEMON, "--port", "0"], { stdio: ["ignore", "pipe", "pipe"], env });
+  child = spawn(process.execPath, [DAEMON, "--port", "0"], { stdio: ["ignore", "pipe", "pipe"], env });
   let output = "";
   child.stdout.on("data", (chunk) => { output += chunk; });
   child.stderr.on("data", (chunk) => { output += chunk; });
-  t.after(async () => {
-    if (child.exitCode === null && child.signalCode === null) await new Promise((resolve) => { child.on("exit", resolve); child.kill(); });
-  });
   // Both: the folder can go before the daemon prints where it listens, under a loaded run (seen 2026-10-28).
   const listening = () => /listening on (http:\/\/127\.0\.0\.1:\d+)/.test(output);
   const deadline = Date.now() + 30_000;
@@ -278,8 +311,10 @@ test("A REAL DAEMON: its start removes what was left, keeps the rest, and answer
 test("A REAL DAEMON, A SERVICE'S REMOVAL: the request it claims removes the definition, and the folder goes", async (t) => {
   // The call site in bin/aify-env.mjs that joins the daemon's store to its session folders: a removal the service asks
   // for arrives by DefinitionSync's claim, never by `agents remove`, so only this run reaches it.
+  let child;
+  t.after(() => stopFixtureDaemon(child));
   const scratch = tempDir(t, "aify-session-request-daemon-");
-  const env = sealedDaemonEnv({ AIFY_SERVICE_REGISTRY: path.join(scratch, "services.json"),
+  const env = sealedDaemonEnv({ HOME: scratch, USERPROFILE: scratch, AIFY_SERVICE_REGISTRY: path.join(scratch, "services.json"),
     AIFY_ENV_PROCESS_RECORD: path.join(scratch, "owned.json") });
   const home = env.USERPROFILE;
   const root = sessionsRoot(home);
@@ -311,13 +346,10 @@ test("A REAL DAEMON, A SERVICE'S REMOVAL: the request it claims removes the defi
   fs.writeFileSync(path.join(scratch, "services.json"), JSON.stringify({ version: 1,
     services: { "aify-comms": { endpoint: `http://127.0.0.1:${service.address().port}` } } }));
 
-  const child = spawn(process.execPath, [DAEMON, "--port", "0"], { stdio: ["ignore", "pipe", "pipe"], env });
+  child = spawn(process.execPath, [DAEMON, "--port", "0"], { stdio: ["ignore", "pipe", "pipe"], env });
   let output = "";
   child.stdout.on("data", (chunk) => { output += chunk; });
   child.stderr.on("data", (chunk) => { output += chunk; });
-  t.after(async () => {
-    if (child.exitCode === null && child.signalCode === null) await new Promise((resolve) => { child.on("exit", resolve); child.kill(); });
-  });
   const deadline = Date.now() + 45_000;
   while (fs.existsSync(path.join(root, "worker")) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(claims > 0, true, `the daemon never claimed a definition request. Daemon said:\n${output}`);
