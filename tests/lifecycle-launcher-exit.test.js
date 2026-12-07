@@ -36,7 +36,7 @@ async function run(t, when, exitCode = 78) {
   const journal = new LifecycleJournal({ file: path.join(home, 'journal.json') });
   journal.initialize({ priorBoot: false });
   const attaches = [], reports = [], frames = [], logs = [];
-  const marked = ['checkpoint', 'exit before checkpoint', 'detach'].includes(when);
+  const marked = ['checkpoint', 'exit before checkpoint', 'reap before checkpoint', 'detach'].includes(when);
   const claims = [request];
   const controller = new AbortController();
   let end, acknowledged = false, exited = false, childEnv, births = 0;
@@ -119,13 +119,17 @@ async function run(t, when, exitCode = 78) {
     }
     if (when === 'checkpoint') {
       assert.deepEqual(await post(body), { status: 200, body: { acknowledged: true, agentId: 'lead', instance: body.instance, lifetime: body.lifetime } });
+    } else if (when === 'reap before checkpoint') {
+      // Synthetic child, verified-absent observation modelled at the reaper's release port.
+      assert.equal(runner.list().length, 1);
+      runner.release(runner.list()[0].id);
     } else exit(exitCode);
     assert.equal((await post(body)).status, 409, 'an accepted or ended birth does not accept a later receipt');
     await reported;
   }
   await handles.exitMarkersSettled();
   assert.equal(reports.length, 1, 'one lifecycle report reached the service');
-  return { report: reports[0], attaches, frames, logs, runner };
+  return { report: reports[0], attaches, frames, logs, runner, journal, request, exit, emitExit: end };
 }
 
 for (const when of ['before attach', 'at result']) test(`a Runner exit 78 ${when} fails the start with its code`, async t => {
@@ -159,6 +163,23 @@ test('no acknowledgment followed by the owned exit fails without attachment', { 
     ['failed', 'launcher exited during start (code 42)', null]);
   assert.deepEqual(f.attaches, []);
   assert.equal(f.frames.at(-1).exitCode, 42);
+});
+
+test('verified absence without an exit callback settles the reservation without inventing a code', { timeout: 5000 }, async t => {
+  const f = await run(t, 'reap before checkpoint');
+  assert.deepEqual([f.report.status, f.report.outcome, f.report.resultLifetime],
+    ['failed', 'launcher exited during start (exit not observed)', null]);
+  assert.deepEqual(f.attaches, []);
+  assert.equal(f.frames.at(-1).exitCode, undefined);
+  assert.equal(f.journal.open().some(row => row.id === f.request.id), false);
+  const [before] = f.runner.history().recentExits;
+  assert.deepEqual([before.reason, before.exitCode], ['reaped', null]);
+  f.exit(42); // A later callback cannot rewrite an immutable receipt already reported to Comms.
+  f.emitExit({ exitCode: 99 }); // A duplicate callback does not change the first observed code or log again.
+  assert.deepEqual(f.runner.history().recentExits, [{ ...before, exitCode: 42 }]);
+  assert.deepEqual(f.logs, ['managed worker lead exited (code 42)']);
+  assert.deepEqual(f.journal.reserve(f.request), { fresh: false, result: f.report });
+  assert.equal(f.journal.reserve({ ...f.request, id: 'following-start' }).fresh, true);
 });
 
 test('detaching a pending marked launch revokes the wait but does not publish a result', { timeout: 5000 }, async t => {
