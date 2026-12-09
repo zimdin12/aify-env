@@ -16,6 +16,8 @@ uses aify-wrapper. Moving service plugins to their owning services, loaded from 
 declaration, is a decided target, not an implemented migration ([#27](https://github.com/zimdin12/aify-env/issues/27)).
 A second service should not have to build its own spawner.
 
+For cross-repo ownership or where to keep evidence, see [stack roles and evidence](https://github.com/zimdin12/aify-comms/blob/main/docs/README.md#stack-roles-and-evidence).
+
 ## Install
 
 ```bash
