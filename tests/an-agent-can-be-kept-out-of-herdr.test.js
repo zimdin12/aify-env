@@ -66,6 +66,19 @@ test("Tab switches the highlighted agent, the list says so, and the outcome line
   assert.match(screen, /no herdr space/, "the list still shows the agent with a space");
 });
 
+test("Tab renders the preference returned by the owner rather than assuming the request won", async () => {
+  const agents = [{ id: "bravo", name: "bravo", status: "available", herdrSpace: true }];
+  const { input, frames, stop } = await view({ agents, onSetHerdrSpace: async () => ({ ok: true, herdrSpace: true }) });
+  try {
+    input.emit("data", "s");
+    await settle();
+    input.emit("data", "\t");
+    await settle();
+    assert.equal(agents[0].herdrSpace, true, "Tab speculated instead of rendering the stored flag");
+    assert.match(frames.join(""), /bravo gets a herdr space from its next start/);
+  } finally { stop(); }
+});
+
 test("a refused setting is reported with its reason, and the row is left as it was", async () => {
   const agents = [{ id: "bravo", name: "bravo", status: "available", herdrSpace: true }];
   const { input, frames, stop } = await view({
