@@ -224,7 +224,8 @@ test("AN UNREADABLE ENTRY makes the snapshot incomplete, and is never read as a 
   await store.set("a", agent(), { installed: ALL });
   const before = await store.snapshot({ installed: ALL });
   const file = path.join(dir, "a.json");
-  const deny = spawnSync("icacls", [file, "/deny", `${os.userInfo().username}:(R)`], { encoding: "utf8" });
+  // Deny file data only. Generic read also denies reading the ACL, so icacls can fail to remove its own rule.
+  const deny = spawnSync("icacls", [file, "/deny", `${os.userInfo().username}:(RD)`], { encoding: "utf8" });
   assert.equal(deny.status, 0, `icacls could not deny the read: ${deny.stdout}${deny.stderr}`);
   try {
     assert.throws(() => fs.readFileSync(file), /EPERM|EACCES/, "the control: the file really cannot be read");
@@ -234,8 +235,10 @@ test("AN UNREADABLE ENTRY makes the snapshot incomplete, and is never read as a 
     assert.equal(snap.revision, before.revision, "an incomplete snapshot records nothing");
     assert.ok("a" in ledgerOf(dir).ids, "an unreadable file is not a removal");
   } finally {
-    spawnSync("icacls", [file, "/remove:d", os.userInfo().username]);
+    const restored = spawnSync("icacls", [file, "/remove:d", os.userInfo().username], { encoding: "utf8" });
+    assert.equal(restored.status, 0, `icacls could not restore the read: ${restored.stdout}${restored.stderr}`);
   }
+  assert.doesNotThrow(() => fs.readFileSync(file), "the control: the definition is readable again");
   assert.equal((await store.snapshot({ installed: ALL })).complete, true, "and readable again, it is complete");
 });
 

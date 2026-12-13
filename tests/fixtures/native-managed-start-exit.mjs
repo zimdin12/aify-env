@@ -4,8 +4,9 @@ import path from 'node:path';
 import { Runner } from '../../lib/runner.mjs';
 import { buildStartSpec } from '../../lib/start-spec.mjs';
 
-const [cwd, mode, specimen] = process.argv.slice(2);
-const fixture = path.join(cwd, 'fixture-launcher.sh');
+const [root, mode, specimen] = process.argv.slice(2);
+const cwd = process.cwd();
+const fixture = path.join(root, 'fixture-launcher.sh');
 const childCode = specimen === 'clean' ? 0 : 42;
 const fileText = `#!/bin/bash\nHARNESS_WRAPPER_VERSION="1"\nHARNESS_WRAPPER_LAUNCH_READY="1"\nexit ${childCode}\n`;
 fs.writeFileSync(fixture, fileText, { mode: 0o700 });

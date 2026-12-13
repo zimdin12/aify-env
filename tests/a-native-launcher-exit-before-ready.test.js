@@ -13,9 +13,11 @@ const modes = process.platform === 'win32' ? ['pipe', 'pty', 'conpty-dll'] : ['p
 for (const mode of modes) for (const [specimen, code] of [['clean', 0], ['refusal', 42]]) {
   test(`${mode}: a real immediate launcher exit ${code} reaches the managed birth`, async t => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'env-native-start-exit-'));
-    // Native ConPTY teardown can briefly retain this private cwd after the child's exit.
-    t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
-    const { stdout } = await runFixture(process.execPath, [fixture, root, mode, specimen], { cwd: root, signal: t.signal,
+    // ConPTY can keep its cwd open after the launcher exits. Run from the stable fixture directory;
+    // the launcher script, home and temp files stay private to this case.
+    const cwd = process.platform === 'win32' && mode !== 'pipe' ? path.dirname(fixture) : root;
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const { stdout } = await runFixture(process.execPath, [fixture, root, mode, specimen], { cwd, signal: t.signal,
       env: { ...process.env, HOME: root, USERPROFILE: root, TMP: root, TEMP: root, TMPDIR: root,
         AIFY_ENV_CONPTY_DLL: mode === 'conpty-dll' ? '1' : '0' } });
     assert.deepEqual(JSON.parse(stdout), { mode, terminal: mode !== 'pipe', ready: 'ended',
