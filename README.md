@@ -259,6 +259,11 @@ aify-env agents import            # what it would define from the agents your se
 
 A changed model reaches each agent at its next start, including a Claude session that resumes (0.9.1).
 
+For Claude, set `model` in the definition rather than also setting `env.ANTHROPIC_MODEL`.
+The writer warns on stderr when a save adds or changes this pair, even if the values match:
+a later model switch can leave the environment value behind. It saves both fields as requested.
+An unrelated edit, an inherited default or a model mentioned in instructions does not trigger this warning.
+
 Explicit Claude launch arguments and completed native `/model` choices can also write back only the
 definition's model through the existing store. They never switch a running agent. See the
 [model-selection contract](docs/MODEL-SELECTION-v1.md) for ordering, unresolved choices and delivery limits.

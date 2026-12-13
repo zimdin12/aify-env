@@ -47,6 +47,52 @@ test("SET, SET, REMOVE, RECREATE: revisions advance, removal ends the incarnatio
   assert.equal(fs.existsSync(path.join(dir, ".lock")), false, "every call releases its lock");
 });
 
+test("a second Claude model setting warns on a saved change, never blocks it or prints the values", async (t) => {
+  const dir = tempDir();
+  const store = storeIn(dir);
+  const warnings = [];
+  t.mock.method(console, "warn", (...args) => warnings.push(args.join(" ")));
+  const set = (over) => store.set("a", agent(over), { installed: ALL });
+  const env = { ANTHROPIC_MODEL: "first-private-value" };
+  const pinned = { model: env.ANTHROPIC_MODEL, env };
+  const created = await set(pinned);
+  assert.equal(warnings.length, 1, "even matching values can drift at the next switch");
+  assert.match(warnings[0], /\ba\b.*ANTHROPIC_MODEL/);
+  await set({ ...pinned, role: "reviewer" });
+  assert.equal(warnings.length, 1, "an unrelated edit does not repeat the warning");
+  const { storeId } = await store.list();
+  const request = { id: "req-1", agentId: "a", storeId, expectedIncarnation: created.incarnation,
+    expectedRevision: 2, patch: { model: "second-private-value" } };
+  const applied = await store.applyRequest(request, { installed: ALL });
+  assert.equal(applied.status, "done");
+  assert.equal(warnings.length, 2, "a model-only patch also checks the existing environment");
+  const saved = readJson(path.join(dir, "a.json")).agent;
+  assert.equal(saved.model, request.patch.model);
+  assert.deepEqual(saved.env, env);
+  await store.applyRequest(request, { installed: ALL });
+  await assert.rejects(set({ ...pinned, name: "" }), DefinitionRefused);
+  assert.equal(warnings.length, 2, "no warning on replay or refusal");
+  await set({ ...pinned, env: { anthropic_model: "third-private-value" } });
+  assert.equal(warnings.length, 3, "Windows environment names are case insensitive");
+  assert.doesNotMatch(warnings.join("\n"), /private-value/);
+  console.warn.mock.mockImplementation(() => { throw new Error("warning output unavailable"); });
+  const changed = await set(pinned);
+  assert.equal(changed.outcome, "committed", "a failed warning cannot turn a committed write into a refusal");
+  assert.equal(readJson(path.join(dir, "a.json")).revision, changed.revision);
+});
+
+test("ordinary model changes, defaults, aliases, prose and other harnesses do not warn", async (t) => {
+  const store = storeIn(tempDir());
+  const warn = t.mock.method(console, "warn", () => {});
+  for (const over of [{ model: "one" }, { model: "two" }, { env: { ANTHROPIC_MODEL: "one" } },
+    { model: "two", env: { ANTHROPIC_MODEL: " " } }, { model: "two", env: { ANTHROPIC_DEFAULT_OPUS_MODEL: "one" } },
+    { model: "two", instructions: "Investigate ANTHROPIC_MODEL" },
+    { model: "one", harness: "codex", env: { ANTHROPIC_MODEL: "two" } }]) {
+    await store.set("a", agent(over), { installed: ALL });
+  }
+  assert.equal(warn.mock.callCount(), 0);
+});
+
 test("IDS THAT NAME OBJECT.PROTOTYPE'S MEMBERS are ordinary ids through the whole lifecycle", async () => {
   const dir = tempDir();
   const store = storeIn(dir);
