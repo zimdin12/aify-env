@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { once } from 'node:events';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { sealedDaemonEnv } from './_sealed-daemon-env.mjs';
 
 const entry = new URL('../bin/aify-env.mjs', import.meta.url);
 const host = 'host-heavy';
+// Every host-heavy job here declares all the host's cores, so two can never share it.
+const whole = JSON.stringify({ class: 'heavy', cores: availableParallelism(), memory: 1 });
 
 test('simultaneous invocations serialize, including a nested gate that already owns the job', {skip: process.platform !== 'win32' && 'Windows only', timeout: 30000}, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'lease-race-'));
@@ -18,7 +20,7 @@ test('simultaneous invocations serialize, including a nested gate that already o
     const root=process.argv[1];
     const marker=root+'/running';
     writeFileSync(marker,'active',{flag:'wx'});
-    const code=await new HeavyLease(root).run('host-heavy',[process.execPath,'-e','process.exit(13)'],()=>{throw Error('nested gate blocked')});
+    const code=await new HeavyLease(root).run('host-heavy',[process.execPath,'-e','process.exit(13)'],()=>{throw Error('nested gate blocked')},${whole});
     unlinkSync(marker);process.exitCode=code;`;
   const jobs = Array.from({length: 2}, () => launch(dir, host, '--input-type=module', '-e', work, dir));
   const outputs = jobs.map(job => job.output());
@@ -30,13 +32,13 @@ test('failed executable lookup frees the resource', {skip: process.platform !== 
   const dir = mkdtempSync(join(tmpdir(), 'lease-failed-'));
   const {HeavyLease} = await import(moduleUrl);
   const leases = new HeavyLease(dir);
-  assert.equal(await leases.run(host, [join(dir,'not-an-executable.exe')], assert.fail), 1);
+  assert.equal(await leases.run(host, [join(dir,'not-an-executable.exe')], assert.fail, JSON.parse(whole)), 1);
   assert.equal(leases.status(host).state, 'free');
 });
 const windows = { skip: process.platform !== 'win32' && 'Windows Job Objects only', timeout: 30000 };
 const moduleUrl = new URL('../lib/heavy-lease.mjs', import.meta.url).href;
 const run = `import { HeavyLease } from '${moduleUrl}'; const [dir,resource,...cmd]=process.argv.slice(1);
-  process.exitCode = await new HeavyLease(dir).run(resource,cmd,()=>console.log('waiting'));`;
+  process.exitCode = await new HeavyLease(dir).run(resource,cmd,()=>console.log('waiting'),resource==='gpu'?null:${whole});`;
 function launch(dir,resource,...args) {
   const child = spawn(process.execPath,['--input-type=module','-e',run,dir,resource,process.execPath,...args],
     {env:sealedDaemonEnv(),stdio:['ignore','pipe','inherit']});

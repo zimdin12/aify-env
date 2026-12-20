@@ -17,14 +17,19 @@ const scratch = () => mkdtempSync(join(tmpdir(), 'lease-recovery-'));
 const resource = 'host-heavy';
 const file = (dir, id, pool = resource) => join(dir, pool, `${id}.json`);
 const boot = '1'.repeat(32);
+const one = { class: 'heavy', cores: 1, memory: 1 };
+// An orphan's reservation still counts, and with no live holder there is nothing to wait for.
+const orphanCounts = error => error.exitCode === 75 && /orphaned claim/.test(error.message);
 
+// The fixture claim declares both of a two-core host's cores, so any other request is blocked by it.
 function fixture() {
   const dir = scratch();
   const monitor = { pid: 70, started: '101' };
   const launcher = { pid: 71, started: '102' };
   const child = { pid: 72, started: '103' };
-  const row = { boot, resource, id: randomUUID(), monitor, launcher, members: [child] };
-  const native = { boot, locked: (_, fn) => fn(), job: () => null, process: () => null };
+  const row = { boot, resource, id: randomUUID(), monitor, launcher, members: [child], demand: { class: 'heavy', cores: 2, memory: 1024 } };
+  const native = { boot, locked: (_, fn) => fn(), job: () => null, process: () => null,
+    capacity: () => ({ cores: 2, totalPhysical: 4096, availablePhysical: 4096, commitLimit: 8192, availableCommit: 8192 }) };
   const leases = new HeavyLease(dir, native);
   const store = (data, id = row.id, pool = resource) => {
     mkdirSync(join(dir, pool), { recursive: true });
@@ -56,7 +61,7 @@ test("status only reads; admission removes a previous boot's claims and keeps th
   writeFileSync(join(dir, resource, `${row.id}.json.interrupted.tmp`), 'partial');
   assert.deepEqual(leases.status(resource).claims.map(claim => claim.id), [row.id]);
   assert.ok(existsSync(file(dir, old.id)), 'status deleted a file');
-  assert.throws(() => leases.acquire(resource), /held-orphaned/);
+  assert.throws(() => leases.acquire(resource, assert.fail, one), orphanCounts);
   assert.ok(!existsSync(file(dir, old.id)), 'a previous boot claim survived admission');
   assert.ok(existsSync(file(dir, row.id)), 'admission deleted a current claim');
 });
@@ -66,7 +71,7 @@ test('orphan recovery distinguishes a reused PID from a live member and warns be
   const original = readFileSync(file(dir, row.id));
   native.process = (pid, check) => pid === child.pid ? check(child) : null;
   assert.equal(leases.status(resource).state, 'held-orphaned');
-  assert.throws(() => leases.acquire(resource), /held-orphaned/);
+  assert.throws(() => leases.acquire(resource, assert.fail, one), orphanCounts);
   assert.throws(() => leases.release(resource, assert.fail), /live member/);
   assert.deepEqual(readFileSync(file(dir, row.id)), original);
   native.process = (pid, check) => check({ pid, started: '900' });
@@ -98,7 +103,7 @@ test('doctor names the stuck resource and reports missing evidence separately', 
   assert.match(problem.fix, /lease status/);
   native.process = () => { throw new Error('inaccessible'); };
   assert.equal(leaseChecks(leases)[0].state, 'unanswered');
-  assert.throws(() => leases.acquire(resource), /inaccessible/);
+  assert.throws(() => leases.acquire(resource, assert.fail, one), /inaccessible/);
   assert.throws(() => leases.release(resource, assert.fail), /inaccessible/);
   native.boot = '2'.repeat(32);
   assert.deepEqual(leaseChecks(leases), []);
@@ -108,7 +113,7 @@ test('doctor names the stuck resource and reports missing evidence separately', 
 test('an unreadable claim does not hide a different orphan from doctor', async () => {
   const { leaseChecks } = await import('../lib/heavy-lease.mjs');
   const { leases, dir, row, store } = fixture();
-  store({ ...row, resource: 'gpu' }, row.id, 'gpu');
+  store({ ...row, resource: 'gpu', demand: null }, row.id, 'gpu');
   writeFileSync(file(dir, row.id), 'broken');
   assert.deepEqual(leaseChecks(leases).map(r => r.state), ['unanswered', 'failed']);
 });
@@ -123,7 +128,7 @@ test('orphan recovery checks every member even after an inaccessible one', () =>
   };
   assert.throws(() => leases.release(resource, assert.fail), /live member/);
   store({ ...row, members: [other] });
-  assert.throws(() => leases.acquire(resource), /held-orphaned/);
+  assert.throws(() => leases.acquire(resource, assert.fail, one), orphanCounts);
   let warning;
   leases.release(resource, message => { warning = message; });
   assert.match(warning, /unverified.*73/);
@@ -134,7 +139,7 @@ test('a redirected claim directory cannot redirect a write', windows, () => {
   mkdirSync(target);
   symlinkSync(target, source, 'junction');
   const lease = new HeavyLease(source, new WindowsLease());
-  assert.throws(() => lease.acquire(resource), /unsafe lease/);
+  assert.throws(() => lease.acquire(resource, assert.fail, one), /unsafe lease/);
   assert.deepEqual(readdirSync(target), []);
 });
 
@@ -149,7 +154,7 @@ test('a command survives loss of both owners, and orphan release refuses until i
   const env = sealedDaemonEnv();
   const monitor = spawn(process.execPath, ['--input-type=module', '-e', `
     import { HeavyLease } from '${moduleUrl}';
-    const claim = new HeavyLease(process.argv[1]).acquire('host-heavy');
+    const claim = new HeavyLease(process.argv[1]).acquire('host-heavy', () => {}, { class: 'heavy', cores: 1, memory: 1 });
     console.log(claim.id); process.stdin.resume();`, dir], { env, stdio: ['pipe', 'pipe', 'inherit'] });
   t.after(() => monitor.stdin.end());
   const stopped = once(monitor, 'exit');

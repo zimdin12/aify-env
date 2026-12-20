@@ -1,22 +1,43 @@
 import { HeavyLease, resources } from '../lib/heavy-lease.mjs';
 
-const [verb, resource, option, ...command] = process.argv.slice(2);
+const [verb, resource, ...rest] = process.argv.slice(2);
 const choices = resources.join('|');
+const count = text => /^[1-9][0-9]{0,8}$/.test(text ?? '') ? Number(text) : null;
+
+// What a run declares before `--`: nothing for gpu, exactly class, cores and memory for host-heavy.
+// undefined means the declaration is malformed.
+function declaration(flags) {
+  if (resource === 'gpu') return flags.length ? undefined : null;
+  if (flags.length !== 6) return undefined;
+  const given = new Map();
+  for (let i = 0; i < flags.length; i += 2) given.set(flags[i], flags[i + 1]);
+  const cores = count(given.get('--cores')), memory = count(given.get('--memory-mib'));
+  if (given.size !== 3 || given.get('--class') !== 'heavy' || !cores || !memory) return undefined;
+  return { class: 'heavy', cores, memory };
+}
+
 try {
+  const stop = rest.indexOf('--');
+  const demand = verb === 'run' && resources.includes(resource) && stop !== -1 ? declaration(rest.slice(0, stop)) : undefined;
+  const command = stop === -1 ? [] : rest.slice(stop + 1);
   if (verb === 'status' && resource === undefined) {
     const rows = new HeavyLease().list();
     console.log(JSON.stringify(rows));
     if (rows.some(row => row.state === 'unknown')) process.exitCode = 1;
-  } else if (verb === 'release' && resources.includes(resource) && option === '--orphaned' &&
-      (!command.length || (command.length === 2 && command[0] === '--claim' && command[1]))) {
-    new HeavyLease().release(resource, message => console.error(message), command[1]);
-  } else if (verb === 'run' && resources.includes(resource) && option === '--' && command[0]) {
-    process.exitCode = await new HeavyLease().run(resource, command, name => console.error(`Waiting for ${name}`));
+  } else if (verb === 'release' && resources.includes(resource) && rest[0] === '--orphaned' &&
+      (rest.length === 1 || (rest.length === 3 && rest[1] === '--claim' && rest[2]))) {
+    new HeavyLease().release(resource, message => console.error(message), rest[2]);
+  } else if (demand !== undefined && command[0]) {
+    process.exitCode = await new HeavyLease().run(resource, command,
+      (name, why) => console.error(`Waiting for ${name}: ${why}`), demand);
   } else {
-    console.error(`Usage: aify-env lease status | run ${choices} -- <program> [args...] | release ${choices} --orphaned [--claim <id>]`);
+    console.error('Usage: aify-env lease status\n' +
+      '       aify-env lease run host-heavy --class heavy --cores <n> --memory-mib <n> -- <program> [args...]\n' +
+      '       aify-env lease run gpu -- <program> [args...]\n' +
+      `       aify-env lease release ${choices} --orphaned [--claim <id>]`);
     process.exitCode = 64;
   }
 } catch (error) {
   console.error(`aify-env lease: ${error.message}`);
-  process.exitCode = 1;
+  process.exitCode = error.exitCode ?? 1;
 }
