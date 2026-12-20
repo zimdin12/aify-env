@@ -410,5 +410,5 @@ test('the real boot API builds its invocation-bound opener and hands it the actu
     { count: 1, id: 'proc-1', output: 'function', exit: true });
   const { readFileSync } = await import('node:fs');
   const bootstrap = readFileSync(new URL('../lib/daemon-plugin-bootstrap.mjs', import.meta.url), 'utf8');
-  assert.match(bootstrap, /new PluginProcesses\(runner, \{ onStarted: paneOpener, prepare: paneOpener\?\.prepare, cwdRoots, windows, currentCwd \}\)/);
+  assert.match(bootstrap, /new PluginProcesses\(runner, \{ onStarted: paneOpener, prepare: paneOpener\?\.prepare, guardedWrite, cwdRoots, windows, currentCwd \}\)/);
 });

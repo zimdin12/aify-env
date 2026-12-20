@@ -79,6 +79,7 @@ test('registry, credentials, roots, harnesses and disk advertisement facts remai
   const f = new BootFixture(); await f.boot(); const shared = f.captured.shared;
   assert.equal(f.captured.sender.readRegistry(), 'registry-one');
   assert.equal(await f.captured.plugins.credential('fixture'), 'fixture-one');
+  assert.equal(f.captured.plugins.stateHost, f.state.host, 'the guarded input reads the booted agent state (#74)');
   f.facts = { roots: ['/changed'], installed: new Set(['changed']), registry: 'registry-two', credential: 'fixture-two', disk: 2 };
   assert.deepEqual({ registry: f.captured.sender.readRegistry(), credential: await f.captured.plugins.credential('fixture'),
     roots: await shared.cwdRoots(), harnesses: [...await shared.installedHarnesses()], advertisement: await shared.advertisement(),

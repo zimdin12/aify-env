@@ -116,3 +116,13 @@ test("the host a plugin is started with offers the daemon's spawnEnv, asked when
   offered = [later];
   assert.deepEqual(f.host.spawnEnv(), [later], "read again at each start");
 });
+
+test("the host's processes offer a guarded input only when the daemon hands them its agent state and a Runner that sees screens", async () => {
+  // #74: a claim declares what `inputGuards` lists, so a host without the guard's state must list nothing.
+  const f = fixture();
+  await startDaemonPlugins(f.io);
+  assert.deepEqual(f.host.processes.inputGuards, [], "no agent state, no guard");
+  const g = fixture();
+  await startDaemonPlugins({ ...g.io, runner: { ...g.io.runner, inputSight: () => null }, stateHost: { inputFacts: () => null } });
+  assert.deepEqual(g.host.processes.inputGuards, [1]);
+});
