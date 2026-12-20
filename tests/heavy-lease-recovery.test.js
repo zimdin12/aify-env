@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, symlinkSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, symlinkSync, mkdirSync } from 'node:fs';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,8 +14,8 @@ import { sealedDaemonEnv } from './_sealed-daemon-env.mjs';
 const windows = { skip: process.platform !== 'win32' && 'Windows Job Objects only', timeout: 30000 };
 const moduleUrl = new URL('../lib/heavy-lease.mjs', import.meta.url).href;
 const scratch = () => mkdtempSync(join(tmpdir(), 'lease-recovery-'));
-const file = dir => join(dir, 'host-heavy.json');
 const resource = 'host-heavy';
+const file = (dir, id, pool = resource) => join(dir, pool, `${id}.json`);
 const boot = '1'.repeat(32);
 
 function fixture() {
@@ -26,22 +26,52 @@ function fixture() {
   const row = { boot, resource, id: randomUUID(), monitor, launcher, members: [child] };
   const native = { boot, locked: (_, fn) => fn(), job: () => null, process: () => null };
   const leases = new HeavyLease(dir, native);
-  const store = data => writeFileSync(file(dir), JSON.stringify(data));
+  const store = (data, id = row.id, pool = resource) => {
+    mkdirSync(join(dir, pool), { recursive: true });
+    writeFileSync(file(dir, id, pool), JSON.stringify(data));
+  };
   store(row);
   return { dir, native, leases, row, child, store };
 }
 
+test('with two orphaned claims, release must name one and frees only that claim', () => {
+  const { leases, row, store } = fixture();
+  const second = { ...row, id: randomUUID() };
+  store(second, second.id);
+  const status = leases.status(resource);
+  assert.equal(status.state, 'held-orphaned');
+  assert.deepEqual(status.claims.map(claim => claim.id).sort(), [row.id, second.id].sort());
+  assert.throws(() => leases.release(resource, assert.fail), /--claim/);
+  assert.throws(() => leases.release(resource, assert.fail, randomUUID()), /no orphaned claim/);
+  const warnings = [];
+  leases.release(resource, warning => warnings.push(warning), second.id);
+  assert.equal(warnings.length, 1);
+  assert.deepEqual(leases.status(resource).claims.map(claim => claim.id), [row.id]);
+});
+
+test("status only reads; admission removes a previous boot's claims and keeps this boot's", () => {
+  const { dir, leases, row, store } = fixture();
+  const old = { ...row, id: randomUUID(), boot: '2'.repeat(32) };
+  store(old, old.id);
+  writeFileSync(join(dir, resource, `${row.id}.json.interrupted.tmp`), 'partial');
+  assert.deepEqual(leases.status(resource).claims.map(claim => claim.id), [row.id]);
+  assert.ok(existsSync(file(dir, old.id)), 'status deleted a file');
+  assert.throws(() => leases.acquire(resource), /held-orphaned/);
+  assert.ok(!existsSync(file(dir, old.id)), 'a previous boot claim survived admission');
+  assert.ok(existsSync(file(dir, row.id)), 'admission deleted a current claim');
+});
+
 test('orphan recovery distinguishes a reused PID from a live member and warns before clearing', () => {
   const { dir, native, leases, row, child } = fixture();
-  const original = readFileSync(file(dir));
+  const original = readFileSync(file(dir, row.id));
   native.process = (pid, check) => pid === child.pid ? check(child) : null;
   assert.equal(leases.status(resource).state, 'held-orphaned');
   assert.throws(() => leases.acquire(resource), /held-orphaned/);
   assert.throws(() => leases.release(resource, assert.fail), /live member/);
-  assert.deepEqual(readFileSync(file(dir)), original);
+  assert.deepEqual(readFileSync(file(dir, row.id)), original);
   native.process = (pid, check) => check({ pid, started: '900' });
   let warning;
-  leases.release(resource, message => { warning = message; assert.deepEqual(readFileSync(file(dir)), original); });
+  leases.release(resource, message => { warning = message; assert.deepEqual(readFileSync(file(dir, row.id)), original); });
   assert.match(warning, /unrecorded descendants/);
   assert.equal(new HeavyLease(dir, native).status(resource).state, 'free');
   assert.equal(row.members.length, 1);
@@ -77,9 +107,9 @@ test('doctor names the stuck resource and reports missing evidence separately', 
 
 test('an unreadable claim does not hide a different orphan from doctor', async () => {
   const { leaseChecks } = await import('../lib/heavy-lease.mjs');
-  const { leases, dir, row } = fixture();
-  writeFileSync(join(dir, 'gpu.json'), JSON.stringify({ ...row, resource: 'gpu' }));
-  writeFileSync(file(dir), 'broken');
+  const { leases, dir, row, store } = fixture();
+  store({ ...row, resource: 'gpu' }, row.id, 'gpu');
+  writeFileSync(file(dir, row.id), 'broken');
   assert.deepEqual(leaseChecks(leases).map(r => r.state), ['unanswered', 'failed']);
 });
 
@@ -105,7 +135,7 @@ test('a redirected claim directory cannot redirect a write', windows, () => {
   symlinkSync(target, source, 'junction');
   const lease = new HeavyLease(source, new WindowsLease());
   assert.throws(() => lease.acquire(resource), /unsafe lease/);
-  assert.throws(() => readFileSync(file(target)), { code: 'ENOENT' });
+  assert.deepEqual(readdirSync(target), []);
 });
 
 // Own both processes through ChildProcess handles. No signal is sent to a PID read from disk.

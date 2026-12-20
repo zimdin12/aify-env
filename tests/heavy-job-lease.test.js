@@ -48,6 +48,9 @@ test('lease is a subcommand, not a daemon flag, and requires a complete command'
   const result=spawnSync(process.execPath,[entry.pathname.replace(/^\/(\w:)/,'$1'),'lease','run','gpu','--'],{encoding:'utf8',env:sealedDaemonEnv()});
   assert.equal(result.status,64);
   assert.match(result.stderr,/usage: aify-env lease/i);
+  const unnamed=spawnSync(process.execPath,[entry.pathname.replace(/^\/(\w:)/,'$1'),'lease','release','gpu','--orphaned','--claim'],{encoding:'utf8',env:sealedDaemonEnv()});
+  assert.equal(unnamed.status,64,'a --claim without an id must not reach the lease store');
+  assert.match(unnamed.stderr,/--claim <id>/);
 });
 
 test('a detached grandchild still excludes a gate after the command exits, until the tree drains',windows,async t=>{
