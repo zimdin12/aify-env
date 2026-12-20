@@ -15,7 +15,7 @@ import { AgentStateHost } from "../lib/agent-state-host.mjs";
 import { GUARDED_RUNTIMES, INPUT_GUARD_VERSION, REFUSAL, guardedWrite, hostGuardedWrite } from "../lib/guarded-input.mjs";
 import { InputReadiness } from "../lib/input-readiness.mjs";
 import { PENDING_IDLE_RECHECK_MS, observeScreen } from "../lib/harness-screens/screen-observer.mjs";
-import { manifestForRuntime, viewportPromptRules } from "../lib/harness-screens/screen-rules.mjs";
+import { manifestForRuntime, promptIsEmpty, viewportPromptRules } from "../lib/harness-screens/screen-rules.mjs";
 import { Runner } from "../lib/runner.mjs";
 import { RunnerScreens } from "../lib/runner-screens.mjs";
 import { PluginProcesses } from "../lib/service-plugins.mjs";
@@ -206,8 +206,9 @@ function realScreens(launcher) {
   const screens = new RunnerScreens({ timers: { now: () => clock,
     schedule: (fn, delay) => { const timer = { fn, at: clock + delay }; timers.push(timer); return timer; },
     cancel: (timer) => { const i = timers.indexOf(timer); if (i >= 0) timers.splice(i, 1); } } });
-  screens.start({ handle: "p1", lifetime: L1, launcher, read: async () => showing,
-    fileText: ["#!/bin/bash", 'HARNESS_WRAPPER_VERSION="0.6.0"', ""].join("\n") });
+  let held = null;
+  screens.start({ handle: "p1", lifetime: L1, launcher, fileText: ["#!/bin/bash", 'HARNESS_WRAPPER_VERSION="0.6.0"', ""].join("\n"),
+    read: async () => { const seen = showing; if (held) { const gate = held; held = null; await gate; } return seen; } });
   const settle = async () => {
     for (let i = 0; timers.length && i < 50; i++) { const timer = timers.shift(); clock = Math.max(clock, timer.at); await timer.fn(); }
   };
@@ -216,6 +217,17 @@ function realScreens(launcher) {
   return {
     screens, words, ready, settle,
     show: async (rows, title = "") => { showing = { rows: rows.split("\n"), title, progress: null }; screens.output("p1", "x"); await settle(); },
+    /** Show `rows` and start the read of them, held open until the returned release is called. */
+    startHeldRead: (rows, title = "") => {
+      let release;
+      held = new Promise((resolve) => { release = resolve; });
+      showing = { rows: rows.split("\n"), title, progress: null };
+      screens.output("p1", "x");
+      const timer = timers.shift();
+      clock = Math.max(clock, timer.at);
+      const reading = timer.fn();
+      return async () => { release(); await reading; };
+    },
   };
 }
 
@@ -233,6 +245,17 @@ test("A PROMPT ON THE ROWS is a visible-idle rule read from the viewport; only C
     { id: "p", state: "idle", region: "osc_progress", visible_idle: true },
     { id: "rows", state: "idle", region: "whole_recent", visible_idle: true }, { id: "plain", state: "idle", region: "whole_recent" }] };
   assert.deepEqual([...viewportPromptRules(titleOnly)], ["rows"]);
+});
+
+test("AN EMPTY PROMPT is the rule's own input area with its own marker taken off; any draft or placeholder is not", () => {
+  const claude = manifestForRuntime("claude");
+  const box = (...inner) => ({ screen: ["", "─".repeat(60), ...inner, "─".repeat(60), "  footer", ""].join("\n") });
+  for (const inner of [["❯"], ["❯ "], ["  ❯   "]]) assert.equal(promptIsEmpty(claude, "live_prompt_box", box(...inner)), true, JSON.stringify(inner));
+  for (const inner of [["❯ unfinished draft"], ["❯ ", "  second line"], ["❯ Try \"refactor <filepath>\""], ["❯", "❯"]]) {
+    assert.equal(promptIsEmpty(claude, "live_prompt_box", box(...inner)), false, JSON.stringify(inner));
+  }
+  assert.equal(promptIsEmpty(claude, "osc_title_idle", { screen: "", title: "✳ sample" }), false, "a rule with no marker proves nothing empty");
+  assert.equal(promptIsEmpty(claude, "no-such-rule", box("❯")), false);
 });
 
 test("THROUGH THE REAL SCREENS: only a prompt on the rows is written, once; an idle title over other rows never is", async (t) => {
@@ -309,24 +332,44 @@ test("READY EDGES through the real host, screens and readiness: counted once per
   await turn("turn-end", NOW - 9);
   assert.deepEqual(frames.length, 1, "a repeated close is no new edge");
 
-  // OUTPUT DURING A READ: refused while the read is pending, with the edge at that decision; the read's prompt is the next.
-  claude.screens.output("p1", "x");
-  const pending = write();
-  assert.deepEqual([pending.refusal, pending.lifetime, pending.readyEdge], [REFUSAL.NOT_IDLE, L1, 1]);
+  // OUTPUT DURING AN UNRESOLVED READ: the read begins on an empty prompt, output arrives before it resolves, and the read
+  // then lands. It may not show the screen as it now stands, so it is no prompt and no edge until the next read.
+  const finish = claude.startHeldRead(CLAUDE_PROMPT, "✳ sample");
+  const during = write();
+  assert.deepEqual([during.refusal, during.lifetime, during.readyEdge], [REFUSAL.NOT_IDLE, L1, 1], "refused while the read is open");
+  claude.screens.output("p1", "y");
+  await finish();
+  assert.equal(frames.length, 1, "a read overtaken by output became an edge");
+  const overtaken = write();
+  assert.deepEqual([overtaken.refusal, overtaken.readyEdge], [REFUSAL.NOT_IDLE, 1], "a read overtaken by output let a write through");
   await claude.settle();
-  assert.deepEqual(frames.at(-1), { lifetime: L1, readyEdge: 2 }, "the edge after the refusal is higher than its own");
+  assert.deepEqual(frames.at(-1), { lifetime: L1, readyEdge: 2 }, "the next read's prompt is the edge, higher than the refusals'");
+
+  // A DRAFT IN THE BOX: a single-line or multiline draft is a prompt that is not empty, so no edge and no write; the box
+  // emptied again is one edge.
+  const DRAFT = ["", "─".repeat(60), "❯ unfinished draft", "─".repeat(60)].join("\n");
+  const MULTILINE = ["", "─".repeat(60), "❯ first line", "  second line of the draft", "─".repeat(60)].join("\n");
+  for (const [name, rows] of [["a draft", DRAFT], ["a multiline draft", MULTILINE]]) {
+    await claude.show(rows, "✳ sample");
+    assert.equal(claude.screens.inputSight("p1").rule, "live_prompt_box", `the control: ${name} is still Claude's prompt box`);
+    const drafted = write();
+    assert.deepEqual([drafted.refusal, drafted.readyEdge], [REFUSAL.NOT_IDLE, 2], name);
+  }
+  assert.equal(frames.length, 2, "a draft became an edge");
+  await claude.show(CLAUDE_PROMPT, "✳ sample");
+  assert.deepEqual(frames.at(-1), { lifetime: L1, readyEdge: 3 }, "the emptied box is one edge");
 
   // RETAINED TITLE: text under the same title is no prompt and no edge; the prompt back on the rows is the next.
   await claude.show("ordinary text only", "✳ sample");
-  assert.equal(frames.length, 2);
+  assert.equal(frames.length, 3);
   await claude.show(CLAUDE_PROMPT, "✳ sample");
-  assert.deepEqual(frames.at(-1), { lifetime: L1, readyEdge: 3 });
+  assert.deepEqual(frames.at(-1), { lifetime: L1, readyEdge: 4 });
 
   // A TURN OPENING is no edge, and the next close with the prompt still there is one.
   await turn("turn-start", NOW - 8);
-  assert.equal(frames.length, 3);
+  assert.equal(frames.length, 4);
   await turn("turn-end", NOW - 7);
-  assert.deepEqual(frames.at(-1), { lifetime: L1, readyEdge: 4 });
+  assert.deepEqual(frames.at(-1), { lifetime: L1, readyEdge: 5 });
   assert.deepEqual(write(), { written: true }, "the control: at the edge the guard writes");
 
   // REPLACEMENT: a new lifetime on a new handle counts from 0, and the old one's count is gone.
@@ -334,7 +377,7 @@ test("READY EDGES through the real host, screens and readiness: counted once per
   host.startManaged({ agentId: "worker", lifetime: lifetime(2), instance: "default", pid: 98, handle: "p2" });
   readiness.turnApplied("worker");
   assert.deepEqual([readiness.edge(lifetime(2)), readiness.edge(L1)], [0, 0]);
-  assert.equal(frames.length, 4, "a new lifetime with no closed turn is not ready, and the old handle hears nothing");
+  assert.equal(frames.length, 5, "a new lifetime with no closed turn is not ready, and the old handle hears nothing");
 });
 
 test("THE READINESS FRAME carries the lifetime and its edge, beside the unchanged word; a repeated word still does not", async () => {
