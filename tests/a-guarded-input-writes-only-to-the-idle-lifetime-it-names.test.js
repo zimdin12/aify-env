@@ -14,6 +14,7 @@ import { test } from "node:test";
 import { AgentStateHost } from "../lib/agent-state-host.mjs";
 import { INPUT_GUARD_VERSION, REFUSAL, guardedWrite, hostGuardedWrite } from "../lib/guarded-input.mjs";
 import { PENDING_IDLE_RECHECK_MS, observeScreen } from "../lib/harness-screens/screen-observer.mjs";
+import { manifestForRuntime, viewportPromptRules } from "../lib/harness-screens/screen-rules.mjs";
 import { Runner } from "../lib/runner.mjs";
 import { RunnerScreens } from "../lib/runner-screens.mjs";
 import { PluginProcesses } from "../lib/service-plugins.mjs";
@@ -221,7 +222,17 @@ const CODEX_PROMPT = "─ Worked for 4m 59s ─\n\n› Ask Codex to do anything"
 const CODEX_VIEWER = "• Working (4s • esc to interrupt)\n› transcript\n"
   + "↑/↓ to scroll · pgup/pgdn to move · home/end to jump · q to quit · esc to edit prev";
 
-test("THROUGH THE REAL SCREENS: each runtime's own prompt is written once; no prompt, an ignored read or new output is not", async (t) => {
+test("A PROMPT ON THE ROWS is a visible-idle rule read from the viewport; only Claude's manifest has one", () => {
+  const rules = (runtime) => [...viewportPromptRules(manifestForRuntime(runtime))];
+  assert.deepEqual(rules("claude"), ["live_prompt_box"]);
+  assert.deepEqual([rules("codex"), rules("hermes")], [[], []], "a title rule was taken as a prompt on the rows");
+  const titleOnly = { rules: [{ id: "t", state: "idle", region: "osc_title", visible_idle: true },
+    { id: "p", state: "idle", region: "osc_progress", visible_idle: true },
+    { id: "rows", state: "idle", region: "whole_recent", visible_idle: true }, { id: "plain", state: "idle", region: "whole_recent" }] };
+  assert.deepEqual([...viewportPromptRules(titleOnly)], ["rows"]);
+});
+
+test("THROUGH THE REAL SCREENS: only a prompt on the rows is written, once; an idle title over other rows never is", async (t) => {
   const host = await closedTurn(t);
   const attempt = (screens) => {
     const fake = pty();
@@ -231,48 +242,44 @@ test("THROUGH THE REAL SCREENS: each runtime's own prompt is written once; no pr
   };
   const allowed = (r, name) => assert.deepEqual([r.result, r.writes], [{ written: true }, 1], `${name}: ${JSON.stringify(r.sight)}`);
   const refused = (r, name) => assert.deepEqual([r.result.refusal, r.writes], [REFUSAL.NOT_IDLE, 0], `${name}: ${JSON.stringify(r.sight)}`);
+  // The rows that are no prompt, each kept under the title the prompt was shown with.
+  const NOT_A_PROMPT = [["blank rows", ""], ["ordinary text", "ordinary text only"], ["a dialog", "Allow this command? (y/n)"]];
 
-  // CLAUDE: its prompt box is a prompt; blank rows and plain text read idle by fallback and are not.
+  // CLAUDE: its prompt box is a prompt on the rows. The same title over anything else is not, and the word is as before.
   const claude = realScreens("/w/claude-aify");
-  await claude.show(CLAUDE_PROMPT);
+  await claude.show(CLAUDE_PROMPT, "✳ sample");
   assert.equal(claude.screens.inputSight("p1").rule, "live_prompt_box", "the control: the fixture is Claude's prompt box");
   allowed(attempt(claude.screens), "claude prompt box");
-  for (const [name, rows] of [["blank rows", ""], ["plain text", "some transcript output"]]) {
-    await claude.show(rows);
-    assert.equal(claude.screens.inputSight("p1").state, "idle", `${name}: the word still reads idle, as before`);
-    refused(attempt(claude.screens), `claude ${name}`);
+  for (const [name, rows] of NOT_A_PROMPT) {
+    await claude.show(rows, "✳ sample");
+    refused(attempt(claude.screens), `claude ${name} under the same title`);
+    await claude.show(CLAUDE_PROMPT, "✳ sample");
+    allowed(attempt(claude.screens), `claude prompt box after ${name}`);
   }
-  await claude.show(CLAUDE_PROMPT);
-  allowed(attempt(claude.screens), "claude prompt box again");
+  await claude.show("", "");
+  assert.equal(claude.screens.inputSight("p1").state, "idle", "the control: blank rows and no title still read idle, as before");
+  refused(attempt(claude.screens), "claude idle by fallback");
+  await claude.show(CLAUDE_PROMPT, "✳ sample");
   claude.screens.output("p1", "x");
   refused(attempt(claude.screens), "claude output not yet read");
   await claude.settle();
   allowed(attempt(claude.screens), "claude once the output is read");
-  assert.deepEqual(claude.ready, ["live_prompt_box", "live_prompt_box", "live_prompt_box"],
-    "ready is told once each time the prompt comes back, and never for a fallback idle");
+  assert.equal(claude.ready.length, 6, "ready is told once each time the prompt is back on the rows, and never otherwise");
+  assert.ok(claude.ready.every((rule) => rule === "live_prompt_box"), JSON.stringify(claude.ready));
 
-  // CODEX: an idle title is a prompt; a transcript viewer read in between is ignored for the word but clears the prompt.
-  const codex = realScreens("/w/codex-aify");
-  await codex.show(CODEX_PROMPT, "project");
-  assert.equal(codex.screens.inputSight("p1").rule, "osc_title_idle", "the control: Codex's idle title");
-  allowed(attempt(codex.screens), "codex idle title");
-  await codex.show(CODEX_VIEWER, "project");
-  assert.deepEqual([codex.screens.inputSight("p1").state, codex.screens.inputSight("p1").rule], ["idle", "osc_title_idle"],
-    "the ignored read keeps the earlier word, as before");
-  refused(attempt(codex.screens), "codex transcript viewer");
-  await codex.show(CODEX_PROMPT, "project");
-  allowed(attempt(codex.screens), "codex back at its prompt");
-  assert.deepEqual(codex.words, ["idle/osc_title_idle"], "the prompt coming back reported no second word");
-  assert.deepEqual(codex.ready, ["osc_title_idle", "osc_title_idle"], "the word stayed idle, so readiness is the only wake");
-
-  // HERMES: its idle title is a prompt; a read of nothing at all clears it.
-  const hermes = realScreens("/w/hermes-aify");
-  await hermes.show("", "✓ done");
-  assert.equal(hermes.screens.inputSight("p1").rule, "osc_title_idle", "the control: Hermes's idle title");
-  allowed(attempt(hermes.screens), "hermes idle title");
-  await hermes.show("", "");
-  refused(attempt(hermes.screens), "hermes with no title");
-  assert.deepEqual(hermes.ready, ["osc_title_idle"]);
+  // CODEX AND HERMES: their manifests prove idle only by title, which can stay over any rows. Nothing on their rows is
+  // known to prove a prompt, so neither is ever ready; their word is as before.
+  for (const [launcher, title, promptRows] of [["/w/codex-aify", "project", CODEX_PROMPT], ["/w/hermes-aify", "✓ done", ""]]) {
+    const other = realScreens(launcher);
+    for (const [name, rows] of [["its prompt", promptRows], ...NOT_A_PROMPT, ["its prompt again", promptRows]]) {
+      await other.show(rows, title);
+      refused(attempt(other.screens), `${launcher} ${name}`);
+    }
+    await other.show(CODEX_VIEWER, title);
+    refused(attempt(other.screens), `${launcher} transcript viewer`);
+    assert.equal(other.words[0], "idle/osc_title_idle", `the control: ${launcher}'s word is its idle title, as before`);
+    assert.deepEqual(other.ready, [], `${launcher} was told it is ready`);
+  }
 });
 
 test("THE READINESS FRAME goes to the service though the word is unchanged; a repeated word still does not", async () => {
