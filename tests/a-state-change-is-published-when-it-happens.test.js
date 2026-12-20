@@ -45,10 +45,12 @@ test("the process registry says so when a process is added or removed, and not f
 test("the turn receiver says so for an applied event, and not for a refused one", async () => {
   let told = 0;
   let applied = true;
+  const whose = [];
   const host = { refresh() {}, applyEvent: () => ({ applied, reason: applied ? "applied" : "stale" }) };
-  const events = new AgentTurnEvents({ host, instance: "own", onApplied: () => { told += 1; } });
+  const events = new AgentTurnEvents({ host, instance: "own", onApplied: (agentId) => { told += 1; whose.push(agentId); } });
   assert.equal((await events.receive("lead", { kind: "turn-start", instance: "own" })).status, 200);
   assert.equal(told, 1);
+  assert.deepEqual(whose, ["lead"], "the notice names the agent, so its guarded-input readiness is judged again (#74)");
   applied = false;
   assert.equal((await events.receive("lead", { kind: "turn-end", instance: "own" })).status, 409);
   assert.equal((await events.receive("lead", { kind: "turn-end", instance: "someone-else" })).status, 409);

@@ -12,7 +12,8 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { AgentStateHost } from "../lib/agent-state-host.mjs";
-import { INPUT_GUARD_VERSION, REFUSAL, guardedWrite, hostGuardedWrite } from "../lib/guarded-input.mjs";
+import { GUARDED_RUNTIMES, INPUT_GUARD_VERSION, REFUSAL, guardedWrite, hostGuardedWrite } from "../lib/guarded-input.mjs";
+import { InputReadiness } from "../lib/input-readiness.mjs";
 import { PENDING_IDLE_RECHECK_MS, observeScreen } from "../lib/harness-screens/screen-observer.mjs";
 import { manifestForRuntime, viewportPromptRules } from "../lib/harness-screens/screen-rules.mjs";
 import { Runner } from "../lib/runner.mjs";
@@ -26,6 +27,8 @@ const lifetime = (n) => `7f3c9e2a-0000-4000-8000-${String(n).padStart(12, "0")}`
 const L1 = lifetime(1);
 const guard = (over = {}) => ({ version: INPUT_GUARD_VERSION, agentId: "worker", lifetime: L1, require: "idle", ...over });
 const IDLE = { lifetime: L1, state: "idle", rule: "live_prompt_box", quiet: true, prompt: true };
+/** A readiness whose count for L1 stands at 3, so a not-idle refusal is seen to carry the count at its decision. */
+const AT_EDGE_3 = { edge: (lifetime) => (lifetime === L1 ? 3 : 0) };
 
 /** A managed host whose Runner started `worker` as L1 on handle p1, and saw one turn open and close. */
 async function closedTurn(t, { close = true } = {}) {
@@ -55,7 +58,7 @@ test("an idle lifetime that matches is written once, in the same synchronous ste
   const traced = { inputFacts: (id) => { order.push("facts"); return host.inputFacts(id); } };
   const seen = { inputSight: (h) => { order.push("sight"); return runner.inputSight(h); },
     write: (...args) => { order.push("write"); return runner.write(...args); } };
-  const result = guardedWrite({ stateHost: traced, runner: seen }, "p1", "/compact\r", "comms", guard());
+  const result = guardedWrite({ readiness: AT_EDGE_3, stateHost: traced, runner: seen }, "p1", "/compact\r", "comms", guard());
   assert.equal(typeof result?.then, "undefined", "the check and the write must not be split by an await");
   assert.deepEqual(result, { written: true });
   assert.deepEqual(order, ["facts", "sight", "write"]);
@@ -67,7 +70,7 @@ test("a malformed guard, or text that is not one, writes nothing and says guard-
   for (const [text, g] of [["/compact\r", undefined], ["/compact\r", guard({ version: 2 })], ["/compact\r", guard({ require: "any" })],
     ["/compact\r", guard({ lifetime: "" })], ["/compact\r", guard({ agentId: undefined })], ["", guard()], [42, guard()], ["/compact\r", [guard()]]]) {
     const runner = pty();
-    const result = guardedWrite({ stateHost: host, runner }, "p1", text, "", g);
+    const result = guardedWrite({ readiness: AT_EDGE_3, stateHost: host, runner }, "p1", text, "", g);
     assert.equal(result.written, false, JSON.stringify(g));
     assert.equal(result.refusal, REFUSAL.GUARD_INVALID, JSON.stringify(g));
     assert.deepEqual(runner.writes, []);
@@ -78,14 +81,14 @@ test("a replaced lifetime, another agent or another terminal is lifetime-ended, 
   const host = await closedTurn(t);
   for (const [handle, g] of [["p1", guard({ lifetime: lifetime(0) })], ["p1", guard({ agentId: "other" })], ["p9", guard()]]) {
     const runner = pty();
-    const result = guardedWrite({ stateHost: host, runner }, handle, "/compact\r", "", g);
+    const result = guardedWrite({ readiness: AT_EDGE_3, stateHost: host, runner }, handle, "/compact\r", "", g);
     assert.deepEqual([result.written, result.refusal], [false, REFUSAL.LIFETIME_ENDED], `${handle} ${JSON.stringify(g)}`);
     assert.deepEqual(runner.writes, []);
   }
   host.endManaged(L1);
   host.startManaged({ agentId: "worker", lifetime: lifetime(2), instance: "default", pid: 98, handle: "p1" });
   const runner = pty({ ...IDLE, lifetime: lifetime(2) });
-  const replaced = guardedWrite({ stateHost: host, runner }, "p1", "/compact\r", "", guard());
+  const replaced = guardedWrite({ readiness: AT_EDGE_3, stateHost: host, runner }, "p1", "/compact\r", "", guard());
   assert.deepEqual([replaced.written, replaced.refusal], [false, REFUSAL.LIFETIME_ENDED], "the old lifetime's guard reached its successor");
   assert.deepEqual(runner.writes, []);
 });
@@ -104,14 +107,14 @@ test("an open, unseen or blocked turn, or a screen that is not this lifetime's c
   for (const [name, turn, sight] of cases) {
     const host = await closedTurn(t, turn);
     const runner = pty(sight);
-    const result = guardedWrite({ stateHost: host, runner }, "p1", "/compact\r", "", guard());
-    assert.deepEqual([result.written, result.refusal], [false, REFUSAL.NOT_IDLE], name);
+    const result = guardedWrite({ readiness: AT_EDGE_3, stateHost: host, runner }, "p1", "/compact\r", "", guard());
+    assert.deepEqual([result.written, result.refusal, result.lifetime, result.readyEdge], [false, REFUSAL.NOT_IDLE, L1, 3], name);
     assert.deepEqual(runner.writes, [], name);
   }
   // Waiting for input (a prompt the hooks reported after the turn closed) is not a closed turn either.
   const waiting = await closedTurn(t);
   assert.equal((await waiting.applyEvent({ agentId: "worker", lifetime: L1, kind: "blocked", firedAtUs: NOW - 5 })).applied, true);
-  assert.equal(guardedWrite({ stateHost: waiting, runner: pty() }, "p1", "/compact\r", "", guard()).refusal, REFUSAL.NOT_IDLE);
+  assert.equal(guardedWrite({ readiness: AT_EDGE_3, stateHost: waiting, runner: pty() }, "p1", "/compact\r", "", guard()).refusal, REFUSAL.NOT_IDLE);
 });
 
 test("a lifetime this host launched but whose turn it never saw close is not-idle, though its word reads idle", async (t) => {
@@ -124,7 +127,7 @@ test("a lifetime this host launched but whose turn it never saw close is not-idl
   const given = new Map([["worker", { definition: "valid", stoppedByOperator: false, mode: "managed" }]]);
   assert.equal(host.readAll(given, {}, new Map()).agents[0].state, "idle", "the control: the launched-here exemption reads idle");
   const runner = pty();
-  assert.equal(guardedWrite({ stateHost: host, runner }, "p1", "/compact\r", "", guard()).refusal, REFUSAL.NOT_IDLE);
+  assert.equal(guardedWrite({ readiness: AT_EDGE_3, stateHost: host, runner }, "p1", "/compact\r", "", guard()).refusal, REFUSAL.NOT_IDLE);
   assert.deepEqual(runner.writes, []);
 });
 
@@ -139,7 +142,7 @@ test("the terminal's own answer decides: refused before a byte is write-refused;
   ]) {
     const runner = pty();
     runner.answer = answer;
-    const result = guardedWrite({ stateHost: host, runner }, "p1", "/compact\r", "", guard());
+    const result = guardedWrite({ readiness: AT_EDGE_3, stateHost: host, runner }, "p1", "/compact\r", "", guard());
     assert.deepEqual({ written: result.written, ...(result.refusal ? { refusal: result.refusal } : {}) }, expected, JSON.stringify(answer));
   }
 });
@@ -236,7 +239,7 @@ test("THROUGH THE REAL SCREENS: only a prompt on the rows is written, once; an i
   const host = await closedTurn(t);
   const attempt = (screens) => {
     const fake = pty();
-    const result = guardedWrite({ stateHost: host, runner: { inputSight: (h) => screens.inputSight(h), write: fake.write } },
+    const result = guardedWrite({ readiness: AT_EDGE_3, stateHost: host, runner: { inputSight: (h) => screens.inputSight(h), write: fake.write } },
       "p1", "/compact\r", "", guard());
     return { result, writes: fake.writes.length, sight: screens.inputSight("p1") };
   };
@@ -282,37 +285,98 @@ test("THROUGH THE REAL SCREENS: only a prompt on the rows is written, once; an i
   }
 });
 
-test("THE READINESS FRAME goes to the service though the word is unchanged; a repeated word still does not", async () => {
+test("READY EDGES through the real host, screens and readiness: counted once per start of the rule, whichever event completes it", async (t) => {
+  const host = await closedTurn(t, { close: false });
+  const claude = realScreens("/w/claude-aify");
+  const runner = { inputSight: (h) => claude.screens.inputSight(h), write: pty().write };
+  const readiness = new InputReadiness({ stateHost: host, runner });
+  claude.screens.watch("p1", { onReady: () => readiness.screenReady("p1") });
+  const frames = [];
+  readiness.watch("p1", (edge) => frames.push(edge));
+  const write = () => guardedWrite({ stateHost: host, runner, readiness }, "p1", "/compact\r", "", guard());
+  const turn = async (kind, at) => {
+    assert.equal((await host.applyEvent({ agentId: "worker", lifetime: L1, kind, firedAtUs: at })).applied, true, kind);
+    readiness.turnApplied("worker");
+  };
+
+  // TURN-END LAST: the prompt is on the rows while the turn is still open, so nothing is ready until the turn closes.
+  await claude.show(CLAUDE_PROMPT, "✳ sample");
+  assert.deepEqual(frames, [], "ready before the turn closed");
+  assert.deepEqual([write().refusal, readiness.edge(L1)], [REFUSAL.NOT_IDLE, 0]);
+  assert.deepEqual(write().readyEdge, 0, "a refusal before any edge carries 0");
+  await turn("turn-end", NOW - 10);
+  assert.deepEqual(frames, [{ lifetime: L1, readyEdge: 1 }], "the turn closing last is the edge");
+  await turn("turn-end", NOW - 9);
+  assert.deepEqual(frames.length, 1, "a repeated close is no new edge");
+
+  // OUTPUT DURING A READ: refused while the read is pending, with the edge at that decision; the read's prompt is the next.
+  claude.screens.output("p1", "x");
+  const pending = write();
+  assert.deepEqual([pending.refusal, pending.lifetime, pending.readyEdge], [REFUSAL.NOT_IDLE, L1, 1]);
+  await claude.settle();
+  assert.deepEqual(frames.at(-1), { lifetime: L1, readyEdge: 2 }, "the edge after the refusal is higher than its own");
+
+  // RETAINED TITLE: text under the same title is no prompt and no edge; the prompt back on the rows is the next.
+  await claude.show("ordinary text only", "✳ sample");
+  assert.equal(frames.length, 2);
+  await claude.show(CLAUDE_PROMPT, "✳ sample");
+  assert.deepEqual(frames.at(-1), { lifetime: L1, readyEdge: 3 });
+
+  // A TURN OPENING is no edge, and the next close with the prompt still there is one.
+  await turn("turn-start", NOW - 8);
+  assert.equal(frames.length, 3);
+  await turn("turn-end", NOW - 7);
+  assert.deepEqual(frames.at(-1), { lifetime: L1, readyEdge: 4 });
+  assert.deepEqual(write(), { written: true }, "the control: at the edge the guard writes");
+
+  // REPLACEMENT: a new lifetime on a new handle counts from 0, and the old one's count is gone.
+  host.endManaged(L1);
+  host.startManaged({ agentId: "worker", lifetime: lifetime(2), instance: "default", pid: 98, handle: "p2" });
+  readiness.turnApplied("worker");
+  assert.deepEqual([readiness.edge(lifetime(2)), readiness.edge(L1)], [0, 0]);
+  assert.equal(frames.length, 4, "a new lifetime with no closed turn is not ready, and the old handle hears nothing");
+});
+
+test("THE READINESS FRAME carries the lifetime and its edge, beside the unchanged word; a repeated word still does not", async () => {
   const sent = [];
   const sender = screenActivitySender({ send: async (activity) => { sent.push(activity); }, log: () => {} });
-  const idle = { state: "idle", rule: "osc_title_idle", observedAt: "t" };
+  const idle = { state: "idle", rule: "live_prompt_box", observedAt: "t" };
   sender.note(idle);
   await new Promise((resolve) => setImmediate(resolve));
   sender.note(idle);
-  sender.note({ ...idle, inputReady: true });
+  sender.note({ ...idle, inputReady: true, lifetime: L1, readyEdge: 1 });
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(sent, [idle, { ...idle, inputReady: true }]);
+  sender.note({ ...idle, inputReady: true, lifetime: L1, readyEdge: 2 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(sent, [idle, { ...idle, inputReady: true, lifetime: L1, readyEdge: 1 }, { ...idle, inputReady: true, lifetime: L1, readyEdge: 2 }]);
 
-  // Through the plugin's carried terminal: readiness posts one frame with the current word; the heartbeat's word has none.
+  // Through the plugin's carried terminal: the screen's prompt goes to the host's readiness, and each edge the host
+  // counts posts one frame with the current word; the heartbeat's word carries none.
   const posts = [];
+  const told = [];
   let reader = null;
+  let edgeOf = null;
   let beat = null;
   const processes = { subscribe: () => () => {}, screenActivity: () => idle,
-    watchScreen: (handle, given) => { reader = given; return () => {}; } };
+    watchScreen: (handle, given) => { reader = given; return () => {}; },
+    screenReady: (handle) => told.push(handle),
+    watchInputReady: (handle, fn) => { edgeOf = fn; return () => {}; } };
   carryTerminal({ processes, api: { terminalOutput: async (id, body) => { posts.push([id, body]); } }, log: () => {},
     handles: { isUnready: () => false, activityFrom: (id, read) => { beat = read; } }, terminalId: "t1", handle: "p1",
     sender: { suppressStatus() {}, send() {}, forget() {}, async drained() { return true; } } });
   reader.onReady();
+  assert.deepEqual(told, ["p1"]);
+  edgeOf({ lifetime: L1, readyEdge: 5 });
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(posts, [["t1", { output: "", activity: { ...idle, inputReady: true } }]]);
+  assert.deepEqual(posts, [["t1", { output: "", activity: { ...idle, inputReady: true, lifetime: L1, readyEdge: 5 } }]]);
   assert.equal(beat().inputReady, undefined, "the heartbeat never carries readiness");
 });
 
 test("THE PLUGIN: a guarded input goes only through the guard and reports refused, completed or failed by that answer", async () => {
-  const run = async (processes, { unready = false, held = "p1", body = { text: "/compact\r", guard: guard() } } = {}) => {
+  const run = async (processes, { held = "p1", body = { text: "/compact\r", guard: guard() } } = {}) => {
     const reports = [];
     const api = { reportControl: async (id, patch) => { reports.push(patch); } };
-    const handles = { handleFor: () => held, isUnready: () => unready };
+    const handles = { handleFor: () => held, isUnready: () => false };
     const result = await runOneControl({ control: { id: "c1", terminalId: "t1", action: "guarded-input", body }, api, processes, handles });
     return { result, reports };
   };
@@ -325,22 +389,23 @@ test("THE PLUGIN: a guarded input goes only through the guard and reports refuse
   assert.deepEqual([done.result.outcome, done.reports[0].status], ["completed", "completed"]);
   assert.deepEqual(given, ["p1", "/compact\r", "", guard()]);
 
-  for (const code of Object.values(REFUSAL)) {
+  const notIdle = await run(processes({ written: false, refusal: REFUSAL.NOT_IDLE, detail: "d", lifetime: L1, readyEdge: 0 }));
+  assert.deepEqual([notIdle.reports[0].status, notIdle.reports[0].refusal], ["refused", { code: REFUSAL.NOT_IDLE, lifetime: L1, readyEdge: 0 }]);
+  for (const code of [REFUSAL.LIFETIME_ENDED, REFUSAL.GUARD_INVALID, REFUSAL.WRITE_REFUSED]) {
     const refused = await run(processes({ written: false, refusal: code, detail: "d" }));
     assert.deepEqual([refused.reports[0].status, refused.reports[0].refusal], ["refused", { code }]);
   }
+  // Unknown, never replayed: a thrown write, no answer, an unknown code, a throw, and a not-idle that names no edge.
   for (const answer of [{ written: "unknown", detail: "EPIPE" }, { written: false, refusal: "made-up" }, undefined,
-    () => { throw new Error("boom"); }]) {
+    () => { throw new Error("boom"); }, { written: false, refusal: REFUSAL.NOT_IDLE, lifetime: L1 },
+    { written: false, refusal: REFUSAL.NOT_IDLE, lifetime: L1, readyEdge: -1 }, { written: false, refusal: REFUSAL.NOT_IDLE, readyEdge: 1 }]) {
     const failed = await run(processes(answer));
     assert.equal(failed.reports[0].status, "failed", JSON.stringify(answer));
     assert.equal(failed.reports[0].refusal, undefined, "an unknown outcome is never a refusal");
     assert.equal(failed.reports[0].terminalStatus, "attached", "the service ends a terminal whose failed control names no status");
   }
-  const gone = await run(processes({ written: "unknown" }), { held: "" });
-  assert.equal(gone.reports[0].refusal.code, REFUSAL.LIFETIME_ENDED, "the control: no held process is refused before any write");
   const unwired = await run({ write: (...args) => { plain.push(args); return { ok: true }; } });
   assert.deepEqual(unwired.reports[0].refusal, { code: REFUSAL.GUARD_INVALID });
-  assert.deepEqual((await run(processes({ written: true }), { unready: true })).reports[0].refusal, { code: REFUSAL.NOT_IDLE });
   assert.deepEqual((await run(processes({ written: true }), { held: "" })).reports[0].refusal, { code: REFUSAL.LIFETIME_ENDED });
   assert.deepEqual(plain, [], "a guarded input fell back to plain input");
 });
@@ -358,19 +423,28 @@ test("ORDINARY INPUT is unchanged: written plain, as before, with no guard consu
   assert.deepEqual(reports.map((patch) => patch.status), ["completed"]);
 });
 
-test("MIXED VERSIONS: a claim declares inputGuards only where the guard is wired", async (t) => {
+test("MIXED VERSIONS: a claim declares inputGuards and the runtimes with a prompt on their rows, only where the guard is wired", async (t) => {
   const host = await closedTurn(t);
   const fakeRunner = { start() {}, list: () => [], inputSight: () => IDLE, write: () => ({ ok: true, written: true }) };
-  const wired = new PluginProcesses(fakeRunner, { guardedWrite: hostGuardedWrite({ stateHost: host, runner: fakeRunner }) });
+  const readiness = new InputReadiness({ stateHost: host, runner: fakeRunner });
+  assert.deepEqual(GUARDED_RUNTIMES, ["claude-code"], "only Claude's manifest shows a prompt on the rows, by aify-comms' name");
+  const wired = new PluginProcesses(fakeRunner, { inputReadiness: readiness,
+    guardedWrite: hostGuardedWrite({ stateHost: host, runner: fakeRunner, readiness }) });
+  const noReadiness = new PluginProcesses(fakeRunner, { guardedWrite: hostGuardedWrite({ stateHost: host, runner: fakeRunner, readiness }) });
   const bare = new PluginProcesses(fakeRunner);
-  assert.deepEqual([wired.inputGuards, bare.inputGuards], [[INPUT_GUARD_VERSION], []]);
-  assert.equal(hostGuardedWrite({ stateHost: null, runner: fakeRunner }), null, "no state, no guard");
-  assert.equal(hostGuardedWrite({ stateHost: host, runner: {} }), null, "no screens, no guard");
+  assert.deepEqual([wired.inputGuards, wired.guardedRuntimes], [[INPUT_GUARD_VERSION], ["claude-code"]]);
+  assert.deepEqual([noReadiness.inputGuards, noReadiness.guardedRuntimes, bare.inputGuards, bare.guardedRuntimes], [[], [], [], []]);
+  assert.equal(hostGuardedWrite({ stateHost: null, runner: fakeRunner, readiness }), null, "no state, no guard");
+  assert.equal(hostGuardedWrite({ stateHost: host, runner: {}, readiness }), null, "no screens, no guard");
+  assert.equal(hostGuardedWrite({ stateHost: host, runner: fakeRunner }), null, "no readiness, no guard");
   assert.deepEqual(bare.guardedWrite("p1", "/compact\r", "", guard()).refusal, REFUSAL.GUARD_INVALID);
-  for (const [processes, expected] of [[wired, [INPUT_GUARD_VERSION]], [bare, []], [{}, []]]) {
+  for (const version of [true, "1", 1.5, 2, null]) {
+    assert.equal(wired.guardedWrite("p1", "/compact\r", "", guard({ version })).refusal, REFUSAL.GUARD_INVALID, JSON.stringify(version));
+  }
+  for (const [processes, expected] of [[wired, [[INPUT_GUARD_VERSION], ["claude-code"]]], [bare, [[], []]], [{}, [[], []]]]) {
     const claims = [];
     await runTerminalControlPass({ api: { claimControls: async (args) => { claims.push(args); return { controls: [] }; },
       heartbeat: async () => ({}) }, processes, environmentId: "e1", handles: { terminalIds: () => [], handleFor: () => "" } });
-    assert.deepEqual(claims.map((claim) => claim.inputGuards), [expected]);
+    assert.deepEqual(claims.map((claim) => [claim.inputGuards, claim.guardedRuntimes]), [expected]);
   }
 });

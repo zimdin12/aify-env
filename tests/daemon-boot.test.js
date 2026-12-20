@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { BootCancelled } from '../lib/daemon-boot-session.mjs';
 import { ProcessEffectTripwire } from './fixtures/no-process-effects.mjs';
 import { BootFixture, deferred, tick } from './fixtures/daemon-boot.mjs';
+import { InputReadiness } from '../lib/input-readiness.mjs';
 new ProcessEffectTripwire();
 const failed = promise => promise.then(() => null, error => error);
 
@@ -24,7 +25,11 @@ test('shared boot preserves state, recovery, publisher, socket, plugin, banner, 
   assert.equal(f.captured.state.url, 'http://127.0.0.1:18802');
   assert.ok(f.captured.lifecycle.processes === f.state.processes);
   assert.ok(f.captured.socket.deps().runner === f.runner && f.captured.view.runner === f.runner);
-  assert.ok(f.captured.turns.onApplied === f.options.evaluate && f.captured.lifecycle.onStopChange === f.options.evaluate);
+  assert.ok(f.captured.lifecycle.onStopChange === f.options.evaluate);
+  // An applied turn is published at once, as before, and now also judged for guarded-input readiness (#74).
+  const before = f.events.filter(event => event === 'evaluate').length;
+  f.captured.turns.onApplied('worker');
+  assert.equal(f.events.filter(event => event === 'evaluate').length, before + 1, 'an applied turn event was not published');
   assert.equal(f.output.filter(line => line.startsWith('aify-env ')).length, 1, 'the startup banner remains one write');
 });
 
@@ -80,6 +85,12 @@ test('registry, credentials, roots, harnesses and disk advertisement facts remai
   assert.equal(f.captured.sender.readRegistry(), 'registry-one');
   assert.equal(await f.captured.plugins.credential('fixture'), 'fixture-one');
   assert.equal(f.captured.plugins.stateHost, f.state.host, 'the guarded input reads the booted agent state (#74)');
+  assert.ok(f.captured.plugins.inputReadiness instanceof InputReadiness, 'the plugins count readiness with the booted tracker');
+  assert.equal(f.captured.plugins.inputReadiness, f.state.inputReadiness);
+  const judged = [];
+  f.state.inputReadiness.turnApplied = (agentId) => judged.push(agentId);
+  f.captured.turns.onApplied('worker');
+  assert.deepEqual(judged, ['worker'], 'an applied turn event is judged for readiness');
   f.facts = { roots: ['/changed'], installed: new Set(['changed']), registry: 'registry-two', credential: 'fixture-two', disk: 2 };
   assert.deepEqual({ registry: f.captured.sender.readRegistry(), credential: await f.captured.plugins.credential('fixture'),
     roots: await shared.cwdRoots(), harnesses: [...await shared.installedHarnesses()], advertisement: await shared.advertisement(),

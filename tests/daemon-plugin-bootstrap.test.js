@@ -123,6 +123,10 @@ test("the host's processes offer a guarded input only when the daemon hands them
   await startDaemonPlugins(f.io);
   assert.deepEqual(f.host.processes.inputGuards, [], "no agent state, no guard");
   const g = fixture();
-  await startDaemonPlugins({ ...g.io, runner: { ...g.io.runner, inputSight: () => null }, stateHost: { inputFacts: () => null } });
-  assert.deepEqual(g.host.processes.inputGuards, [1]);
+  await startDaemonPlugins({ ...g.io, runner: { ...g.io.runner, inputSight: () => null }, stateHost: { inputFacts: () => null },
+    inputReadiness: { edge: () => 0, watch: () => () => {}, screenReady() {} } });
+  assert.deepEqual([g.host.processes.inputGuards, g.host.processes.guardedRuntimes], [[1], ["claude-code"]]);
+  const h = fixture();
+  await startDaemonPlugins({ ...h.io, runner: { ...h.io.runner, inputSight: () => null }, stateHost: { inputFacts: () => null } });
+  assert.deepEqual(h.host.processes.inputGuards, [], "no readiness, no guard");
 });

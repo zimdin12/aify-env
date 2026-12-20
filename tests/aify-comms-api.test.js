@@ -233,12 +233,14 @@ test("ADVERTISEMENT_PATH is the route the claimer heartbeat posts to, so the hos
   assert.equal(new URL(f.calls[0].url).pathname, ADVERTISEMENT_PATH);
 });
 
-test("a control claim names inputGuards only when the host carries one out, so its body is otherwise as before", async () => {
+test("a control claim names inputGuards and guardedRuntimes only together, so its body is otherwise as before", async () => {
   const f = fakeFetch({ json: { controls: [] } });
   await api(f).claimControls({ environmentId: "e1", waitMs: 0 });
   await api(f).claimControls({ environmentId: "e1", waitMs: 0, inputGuards: [1] });
-  const [bare, guarded] = f.calls.map((call) => JSON.parse(call.options.body));
+  await api(f).claimControls({ environmentId: "e1", waitMs: 0, inputGuards: [1], guardedRuntimes: ["claude-code"] });
+  const [bare, noRuntime, guarded] = f.calls.map((call) => JSON.parse(call.options.body));
   assert.deepEqual(Object.keys(bare).sort(), ["bridgeId", "environmentId", "waitMs"]);
-  assert.deepEqual(guarded.inputGuards, [1]);
-  assert.equal(new URL(f.calls[1].url).pathname, "/api/v1/terminals/controls/claim");
+  assert.deepEqual(Object.keys(noRuntime).sort(), ["bridgeId", "environmentId", "waitMs"], "a version with no runtime promises nothing");
+  assert.deepEqual([guarded.inputGuards, guarded.guardedRuntimes], [[1], ["claude-code"]]);
+  assert.equal(new URL(f.calls[2].url).pathname, "/api/v1/terminals/controls/claim");
 });
