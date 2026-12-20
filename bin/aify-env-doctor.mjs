@@ -109,6 +109,10 @@ const checks = await collectEnvironmentChecks({
   }),
 });
 
+if (process.platform === 'win32') {
+  const { leaseChecks } = await import('../lib/heavy-lease.mjs');
+  checks.push(...leaseChecks());
+}
 const result = summarise(checks);
 
 if (asJson) {

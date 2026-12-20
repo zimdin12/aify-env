@@ -9,6 +9,30 @@ import { createServer } from 'node:net';
 import { sealedDaemonEnv } from './_sealed-daemon-env.mjs';
 
 const entry = new URL('../bin/aify-env.mjs', import.meta.url);
+const host = 'host-heavy';
+
+test('simultaneous invocations serialize, including a nested gate that already owns the job', {skip: process.platform !== 'win32' && 'Windows only', timeout: 30000}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lease-race-'));
+  const work = `import { HeavyLease } from '${moduleUrl}';
+    import { writeFileSync, unlinkSync } from 'node:fs';
+    const root=process.argv[1];
+    const marker=root+'/running';
+    writeFileSync(marker,'active',{flag:'wx'});
+    const code=await new HeavyLease(root).run('host-heavy',[process.execPath,'-e','process.exit(13)'],()=>{throw Error('nested gate blocked')});
+    unlinkSync(marker);process.exitCode=code;`;
+  const jobs = Array.from({length: 2}, () => launch(dir, host, '--input-type=module', '-e', work, dir));
+  const outputs = jobs.map(job => job.output());
+  assert.deepEqual(await Promise.all(jobs.map(job => job.end)), [13,13]);
+  assert.ok((await Promise.all(outputs)).includes('waiting'), 'both gates ran without a wait');
+});
+
+test('failed executable lookup frees the resource', {skip: process.platform !== 'win32' && 'Windows only'}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lease-failed-'));
+  const {HeavyLease} = await import(moduleUrl);
+  const leases = new HeavyLease(dir);
+  assert.equal(await leases.run(host, [join(dir,'not-an-executable.exe')], assert.fail), 1);
+  assert.equal(leases.status(host).state, 'free');
+});
 const windows = { skip: process.platform !== 'win32' && 'Windows Job Objects only', timeout: 30000 };
 const moduleUrl = new URL('../lib/heavy-lease.mjs', import.meta.url).href;
 const run = `import { HeavyLease } from '${moduleUrl}'; const [dir,resource,...cmd]=process.argv.slice(1);
