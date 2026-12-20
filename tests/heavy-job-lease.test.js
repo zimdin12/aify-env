@@ -3,15 +3,17 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { once } from 'node:events';
-import { availableParallelism, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
+import { WindowsLease } from '../lib/windows-lease.mjs';
 import { sealedDaemonEnv } from './_sealed-daemon-env.mjs';
 
 const entry = new URL('../bin/aify-env.mjs', import.meta.url);
 const host = 'host-heavy';
-// Every host-heavy job here declares all the host's cores, so two can never share it.
-const whole = JSON.stringify({ class: 'heavy', cores: availableParallelism(), memory: 1 });
+// Every host-heavy job here declares all the host's cores, as production counts them
+// (every logical processor, not this process's affinity), so two can never share it.
+const whole = JSON.stringify({ class: 'heavy', cores: process.platform === 'win32' ? new WindowsLease().capacity().cores : 1, memory: 1 });
 
 test('simultaneous invocations serialize, including a nested gate that already owns the job', {skip: process.platform !== 'win32' && 'Windows only', timeout: 30000}, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'lease-race-'));
