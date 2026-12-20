@@ -24,16 +24,17 @@ function harness() {
   const log = [];
   const states = new Map();
   const within = new Set();
+  const jobs = { created: 0, closed: 0 };
   const names = folder => existsSync(folder) ? readdirSync(folder).sort().join('|') : null;
   const native = {
-    boot, capacity: () => host, close: () => {}, members: () => [], require: value => value, pids: () => [],
+    boot, capacity: () => host, close: handle => { if (handle === 'job') jobs.closed++; }, members: () => [], require: value => value, pids: () => [],
     locked: (_, action) => { log.push('lock'); try { return action(); } finally { log.push('unlock'); } },
     process: (pid, check) => {
       const state = pid === process.pid ? 'live' : states.get(pid) ?? 'live';
       if (state === 'unknown') throw new Error('access denied');
       return state === 'live' ? check({ pid, started: '9' }) : null;
     },
-    job: name => name, contains: job => [...within].some(id => job.endsWith(id)), createJob: () => 'job',
+    job: name => name, contains: job => [...within].some(id => job.endsWith(id)), createJob: () => { jobs.created++; return 'job'; },
     watch: folder => { if (!existsSync(folder)) throw new Error('watch on a missing folder'); log.push(`watch ${basename(folder)}`); return { folder, seen: names(folder) }; },
     unwatch: handle => log.push(`unwatch ${basename(handle.folder)}`),
     waitAny: (holders, watches) => {
@@ -58,7 +59,7 @@ function harness() {
   };
   const files = pool => existsSync(join(dir, pool)) ? readdirSync(join(dir, pool)).sort() : [];
   const bytes = () => ['host-heavy', 'gpu', 'pending'].map(pool => files(pool).map(name => readFileSync(join(dir, pool, name), 'utf8')));
-  return { dir, leases, log, states, within, claim, marker, files, bytes };
+  return { dir, leases, log, states, within, jobs, claim, marker, files, bytes };
 }
 
 const all = ['watch host-heavy', 'watch gpu', 'watch pending'];
@@ -105,6 +106,24 @@ test('two queued solo jobs go in order: the later queues behind, then runs once 
   assert.deepEqual(files('pending'), [], 'a marker outlived its grant or its dead waiter');
   assert.deepEqual(files('host-heavy'), [`${granted.id}.json`]);
   assert.equal(log.filter(line => line === 'lock').length, 2, 'the grant did not take its marker back in the same locked step');
+});
+
+test('a grant whose marker cannot be removed leaves no claim and no Job behind, and a later request is granted', () => {
+  const { leases, jobs, claim, files } = harness();
+  const holder = claim('host-heavy', heavy());
+  const remove = leases.queue.remove.bind(leases.queue);
+  let failures = 0;
+  leases.queue.remove = id => {
+    if (!failures++) throw Object.assign(new Error('EPERM: operation not permitted, unlink'), { code: 'EPERM' });
+    return remove(id);
+  };
+  assert.throws(() => leases.acquire('host-heavy', () => leases.drop('host-heavy', holder), solo()), /EPERM/);
+  assert.deepEqual(files('host-heavy'), [], 'an exclusive claim was written that nobody returns');
+  assert.deepEqual(files('pending'), [], 'the marker survived the retry in finally');
+  assert.deepEqual(jobs, { created: 0, closed: 0 });
+  const granted = leases.acquire('host-heavy', assert.fail, solo());
+  assert.deepEqual(files('host-heavy'), [`${granted.id}.json`]);
+  assert.deepEqual(jobs, { created: 1, closed: 0 });
 });
 
 test("a queued solo job whose own marker vanished refuses 75 rather than guess its place", () => {
