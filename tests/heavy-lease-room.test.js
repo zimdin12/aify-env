@@ -54,7 +54,7 @@ function fake(capacity) {
   return { boot: '1'.repeat(32), locked: (_, action) => action(), job: () => null, process: () => null, capacity: () => capacity };
 }
 
-test('with 70 holders the wait covers every receipt through one watch armed before unlocking, and always closes it', () => {
+test('with 70 holders the wait covers every receipt through one watch per pool armed before unlocking, and always closes them', () => {
   const log = [];
   const native = { ...fake({ ...host, cores: 70 }), process: (pid, check) => check({ pid, started: '1' }),
     locked: (_, action) => { log.push('lock'); try { return action(); } finally { log.push('unlock'); } },
@@ -67,15 +67,16 @@ test('with 70 holders the wait covers every receipt through one watch armed befo
       demand: { class: 'heavy', cores: 1, memory: 1 } });
   }
   const one = { class: 'heavy', cores: 1, memory: 1 };
+  const watches = ['host-heavy', 'gpu'].map(pool => `watch:${join(dir, pool)}`);
   assert.throws(() => leases.acquire('host-heavy', () => {}, one), error => {
-    assert.deepEqual(error.extra, [`watch:${join(dir, 'host-heavy')}`]);
+    assert.deepEqual(error.extra, watches);
     assert.equal(error.holders.length, 1, 'more than one holder in the wait set');
     return error.message === 'stop';
   });
-  assert.deepEqual(log, ['lock', 'watch', 'unlock', `unwatch:watch:${join(dir, 'host-heavy')}`]);
+  assert.deepEqual(log, ['lock', 'watch', 'watch', 'unlock', ...watches.map(watch => `unwatch:${watch}`)]);
   log.length = 0;
   assert.throws(() => leases.acquire('host-heavy', () => { throw new Error('callback'); }, one), /callback/);
-  assert.equal(log.at(-1), `unwatch:watch:${join(dir, 'host-heavy')}`, 'a failing callback left the watch open');
+  assert.deepEqual(log.slice(-2), watches.map(watch => `unwatch:${watch}`), 'a failing callback left a watch open');
 });
 
 test('a wait refuses more than 64 objects instead of dropping some', { skip: !onWindows && 'Windows only' }, () => {
@@ -111,7 +112,7 @@ test('host-heavy needs a declared class, cores and memory; gpu takes none', () =
     ['host-heavy', '--class', 'routine', '--cores', '1', '--memory-mib', '1', '--'], ['gpu', '--cores', '1', '--']]) {
     const result = spawnSync(process.execPath, [entry, 'lease', 'run', ...args, process.execPath], { encoding: 'utf8', env: sealedDaemonEnv() });
     assert.equal(result.status, 64, args.join(' '));
-    assert.match(result.stderr, /--class heavy --cores <n> --memory-mib <n>/);
+    assert.match(result.stderr, /--class heavy\|benchmark\|exclusive --cores <n> --memory-mib <n>/);
   }
 });
 

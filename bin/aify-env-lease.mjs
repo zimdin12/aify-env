@@ -1,7 +1,8 @@
-import { HeavyLease, resources } from '../lib/heavy-lease.mjs';
+import { HeavyLease, classes, resources } from '../lib/heavy-lease.mjs';
 
 const [verb, resource, ...rest] = process.argv.slice(2);
 const choices = resources.join('|');
+const kinds = Object.keys(classes);
 const count = text => /^[1-9][0-9]{0,8}$/.test(text ?? '') ? Number(text) : null;
 
 // What a run declares before `--`: nothing for gpu, exactly class, cores and memory for host-heavy.
@@ -12,8 +13,9 @@ function declaration(flags) {
   const given = new Map();
   for (let i = 0; i < flags.length; i += 2) given.set(flags[i], flags[i + 1]);
   const cores = count(given.get('--cores')), memory = count(given.get('--memory-mib'));
-  if (given.size !== 3 || given.get('--class') !== 'heavy' || !cores || !memory) return undefined;
-  return { class: 'heavy', cores, memory };
+  const kind = given.get('--class');
+  if (given.size !== 3 || !kinds.includes(kind) || !cores || !memory) return undefined;
+  return { class: kind, cores, memory };
 }
 
 try {
@@ -32,7 +34,7 @@ try {
       (name, why) => console.error(`Waiting for ${name}: ${why}`), demand);
   } else {
     console.error('Usage: aify-env lease status\n' +
-      '       aify-env lease run host-heavy --class heavy --cores <n> --memory-mib <n> -- <program> [args...]\n' +
+      `       aify-env lease run host-heavy --class ${kinds.join('|')} --cores <n> --memory-mib <n> -- <program> [args...]\n` +
       '       aify-env lease run gpu -- <program> [args...]\n' +
       `       aify-env lease release ${choices} --orphaned [--claim <id>]`);
     process.exitCode = 64;
