@@ -112,6 +112,25 @@ test('nesting: covered reuse inside a solo claim, no upgrade from heavy, never w
   assert.ok(inGpu.leases.acquire('host-heavy', assert.fail, heavy(1)).id, 'a heavy job inside a gpu job does not wait on it');
 });
 
+// A holds every core in host-heavy, B holds gpu. Were A's child to wait for gpu and B's
+// child for host-heavy, each parent would wait on its child and neither could drain.
+test('a job inside one pool never waits for the other: a busy pool refuses 75 with no watch or claim, a free one grants', () => {
+  for (const [inside, resource, demand] of [['host-heavy', 'gpu', null], ['gpu', 'host-heavy', heavy(1)]]) {
+    const { dir, leases, log, within, claim } = harness();
+    const ids = { 'host-heavy': claim('host-heavy', heavy(host.cores)), gpu: claim('gpu', null) };
+    within.add(ids[inside]);
+    const receipts = () => ['host-heavy', 'gpu'].map(pool => readdirSync(join(dir, pool)).sort().join());
+    const before = receipts();
+    assert.throws(() => leases.acquire(resource, assert.fail, demand),
+      error => error.exitCode === 75 && /never waits for another/.test(error.message) && /Release the outer lease/.test(error.message), inside);
+    assert.deepEqual(log, ['lock', 'unlock'], `${inside}: a watch was armed`);
+    assert.deepEqual(receipts(), before, `${inside}: a claim was written`);
+  }
+  const free = harness();
+  free.within.add(free.claim('host-heavy', heavy(2)));
+  assert.ok(free.leases.acquire('gpu', assert.fail, null).id, 'a free gpu is granted to a job inside host-heavy');
+});
+
 test("status reports each claim's class and demand and writes nothing", () => {
   const { dir, leases, claim } = harness();
   claim('host-heavy', solo('benchmark', 3));
