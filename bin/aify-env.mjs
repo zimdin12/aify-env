@@ -382,6 +382,7 @@ const server = createServer(createDaemonHttp({
       {
         runner,
         gateways: boot.agentState?.gateways,
+        contexts: boot.agentState?.contexts,
         modelSelections: boot.agentState?.modelSelections,
         stateHost: boot.agentState?.host ?? null,
         lifecycle: boot.agentState?.lifecycle ?? null,
