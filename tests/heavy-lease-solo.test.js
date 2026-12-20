@@ -46,7 +46,9 @@ function waited(action) {
   assert.fail('the request was admitted instead of waiting');
 }
 
-const both = ['lock', 'watch host-heavy', 'watch gpu', 'unlock', 'unwatch host-heavy', 'unwatch gpu'];
+const both = ['lock', 'watch host-heavy', 'watch gpu', 'watch pending', 'unlock', 'unwatch host-heavy', 'unwatch gpu', 'unwatch pending'];
+// A solo request that stops waiting takes its queue marker back under the lock.
+const requeued = [...both, 'lock', 'unlock'];
 
 test('each declared class is admitted on an idle host; any other class is refused 64', () => {
   for (const kind of Object.keys(classes)) assert.ok(harness().leases.acquire('host-heavy', assert.fail, { class: kind, cores: 1, memory: 1 }).id, kind);
@@ -60,7 +62,7 @@ test('a solo request waits for a gpu holder, watching both pools though host-hea
   assert.ok(!existsSync(join(dir, 'host-heavy')));
   const stop = waited(() => leases.acquire('host-heavy', () => {}, solo()));
   assert.equal(stop.holders.length, 1);
-  assert.deepEqual(log, both);
+  assert.deepEqual(log, requeued);
 });
 
 test('a gpu request waits for a solo claim, watching both pools though gpu was never used', () => {
@@ -119,7 +121,8 @@ test('a job inside one pool never waits for the other: a busy pool refuses 75 wi
     const { dir, leases, log, within, claim } = harness();
     const ids = { 'host-heavy': claim('host-heavy', heavy(host.cores)), gpu: claim('gpu', null) };
     within.add(ids[inside]);
-    const receipts = () => ['host-heavy', 'gpu'].map(pool => readdirSync(join(dir, pool)).sort().join());
+    const receipts = () => ['host-heavy', 'gpu'].map(pool => readdirSync(join(dir, pool)).sort()
+      .map(name => `${name}:${readFileSync(join(dir, pool, name), 'utf8')}`));
     const before = receipts();
     assert.throws(() => leases.acquire(resource, assert.fail, demand),
       error => error.exitCode === 75 && /never waits for another/.test(error.message) && /Release the outer lease/.test(error.message), inside);
@@ -154,16 +157,18 @@ test('admission, status, release and drain in both pools all take the one mutex'
 });
 
 test('arming the second watch or the callback failing leaves no watch open', () => {
-  const { leases, log, native, claim } = harness();
+  const { dir, leases, log, native, claim } = harness();
   claim('gpu', null);
   const watch = native.watch;
   native.watch = folder => { if (basename(folder) === 'gpu') throw new Error('arm'); return watch(folder); };
   assert.throws(() => leases.acquire('host-heavy', assert.fail, solo()), /arm/);
-  assert.deepEqual(log, ['lock', 'watch host-heavy', 'unwatch host-heavy', 'unlock']);
+  assert.deepEqual(log, ['lock', 'watch host-heavy', 'unwatch host-heavy', 'unlock', 'lock', 'unlock']);
+  assert.deepEqual(readdirSync(join(dir, 'pending')), [], 'the queue marker outlived a failed arm');
   native.watch = watch;
   log.length = 0;
   assert.throws(() => leases.acquire('host-heavy', () => { throw new Error('callback'); }, solo()), /callback/);
-  assert.deepEqual(log, both);
+  assert.deepEqual(log, requeued);
+  assert.deepEqual(readdirSync(join(dir, 'pending')), [], 'the queue marker outlived a failed callback');
 });
 
 const module = new URL('../lib/heavy-lease.mjs', import.meta.url).href;

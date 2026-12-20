@@ -54,7 +54,7 @@ function fake(capacity) {
   return { boot: '1'.repeat(32), locked: (_, action) => action(), job: () => null, process: () => null, capacity: () => capacity };
 }
 
-test('with 70 holders the wait covers every receipt through one watch per pool armed before unlocking, and always closes them', () => {
+test('with 70 holders the wait covers every receipt through one watch per folder armed before unlocking, and always closes them', () => {
   const log = [];
   const native = { ...fake({ ...host, cores: 70 }), process: (pid, check) => check({ pid, started: '1' }),
     locked: (_, action) => { log.push('lock'); try { return action(); } finally { log.push('unlock'); } },
@@ -67,16 +67,16 @@ test('with 70 holders the wait covers every receipt through one watch per pool a
       demand: { class: 'heavy', cores: 1, memory: 1 } });
   }
   const one = { class: 'heavy', cores: 1, memory: 1 };
-  const watches = ['host-heavy', 'gpu'].map(pool => `watch:${join(dir, pool)}`);
+  const watches = ['host-heavy', 'gpu', 'pending'].map(pool => `watch:${join(dir, pool)}`);
   assert.throws(() => leases.acquire('host-heavy', () => {}, one), error => {
     assert.deepEqual(error.extra, watches);
     assert.equal(error.holders.length, 1, 'more than one holder in the wait set');
     return error.message === 'stop';
   });
-  assert.deepEqual(log, ['lock', 'watch', 'watch', 'unlock', ...watches.map(watch => `unwatch:${watch}`)]);
+  assert.deepEqual(log, ['lock', 'watch', 'watch', 'watch', 'unlock', ...watches.map(watch => `unwatch:${watch}`)]);
   log.length = 0;
   assert.throws(() => leases.acquire('host-heavy', () => { throw new Error('callback'); }, one), /callback/);
-  assert.deepEqual(log.slice(-2), watches.map(watch => `unwatch:${watch}`), 'a failing callback left a watch open');
+  assert.deepEqual(log.slice(-3), watches.map(watch => `unwatch:${watch}`), 'a failing callback left a watch open');
 });
 
 test('a wait refuses more than 64 objects instead of dropping some', { skip: !onWindows && 'Windows only' }, () => {
