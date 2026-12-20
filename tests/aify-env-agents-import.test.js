@@ -139,6 +139,23 @@ test("AN ID DEFINED BETWEEN THE PLAN AND THE WRITE is refused by the store, neve
   assert.equal((await store.list()).definitions[0].agent.model, "mine");
 });
 
+test("AN IMPORT THAT SETS THE MODEL TWICE is written and warned by field name; model alone or env alone is not", async (t) => {
+  // aify-comms reports no env (lib/plugins/aify-comms/agent-import-records.mjs), so this comes from any other service.
+  const store = new DefinitionStore({ dir: fs.mkdtempSync(path.join(os.tmpdir(), "aify-agents-import-")), lockWaitMs: 300 });
+  const warnings = [];
+  t.mock.method(console, "warn", (...args) => warnings.push(args.join(" ")));
+  const pin = { ANTHROPIC_MODEL: "invented-pinned-value" };
+  const result = await runAgents({ verb: "import", write: true, prefer: [] }, { store, installed: new Set(["claude"]),
+    importable: reportOf({ id: "twice", agent: agent({ model: "invented-model-value", env: pin }), unreported: [] },
+      { id: "model-only", agent: agent({ model: "invented-model-value" }), unreported: ["env"] },
+      { id: "env-only", agent: agent({ model: "", env: pin }), unreported: [] }) });
+  assert.equal(result.code, 0, "a warning never blocks the import");
+  assert.deepEqual((await store.list()).definitions.map((entry) => entry.id).sort(), ["env-only", "model-only", "twice"]);
+  assert.equal(warnings.length, 1, warnings.join("\n"));
+  assert.match(warnings[0], /\btwice\b.*\bmodel\b.*ANTHROPIC_MODEL/);
+  assert.doesNotMatch(warnings[0], /invented/, "a warning names fields, never their values");
+});
+
 test("A STORE AWAITING A RECOVERY DECISION: the import says so and plans nothing", async () => {
   const conflict = { intent: { operation: "o", op: "set", id: "x" }, before: "a", current: { present: false } };
   const store = { list: async () => ({ definitions: [], unreadable: [], conflict }), set: async () => assert.fail("nothing may be written") };
