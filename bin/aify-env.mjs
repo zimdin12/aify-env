@@ -144,6 +144,7 @@ const SUBCOMMANDS = {
   // START AND ATTACH IN ONE STEP, for a launcher that wants its session to outlive the terminal
   // that started it. `claude-aify --shared` is one line calling this.
   run: "./aify-env-run.mjs",
+  lease: "./aify-env-lease.mjs",
   credential: "./aify-env-credential.mjs",
   registry: "./aify-env-registry.mjs",
   herdr: "./aify-env-herdr.mjs",
