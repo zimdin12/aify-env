@@ -136,7 +136,8 @@ async function managedTerminal(runtime) {
     sender: { send() {}, async drained() { return true; }, forget() {} },
   });
   assert.equal(result.outcome, "started");
-  const reported = () => frames.filter((f) => f.activity).map((f) => f.activity.state);
+  // The word's frames. A readiness frame for a guarded input (#74) repeats the word with inputReady, and is not one.
+  const reported = () => frames.filter((f) => f.activity && f.activity.inputReady !== true).map((f) => f.activity.state);
   const pass = () => runTerminalControlPass({
     api, processes, environmentId: "e", handles, withinRoots: () => true,
     buildSpec: () => ({}), resolveCandidates: () => [],
@@ -164,7 +165,9 @@ test("a scripted claude screen goes idle, working, blocked, idle -- and each is 
   // Let every pending evaluation settle, then check nothing repeated.
   await new Promise((r) => setTimeout(r, 400));
   assert.deepEqual(reported(), ["idle", "working", "blocked", "idle"]);
-  const transitions = frames.filter((f) => f.activity);
+  const transitions = frames.filter((f) => f.activity && f.activity.inputReady !== true);
+  assert.ok(frames.filter((f) => f.activity?.inputReady === true).every((f) => f.activity.state === "idle"),
+    "a readiness frame was sent for a screen that is not idle");
   assert.deepEqual(transitions.map((f) => f.activity.rule),
     ["live_prompt_box", "osc_title_working", "bash_permission_prompt", "live_prompt_box"]);
   for (const frame of transitions) {

@@ -15,14 +15,16 @@ import { AgentStateHost } from "../lib/agent-state-host.mjs";
 import { INPUT_GUARD_VERSION, REFUSAL, guardedWrite, hostGuardedWrite } from "../lib/guarded-input.mjs";
 import { PENDING_IDLE_RECHECK_MS, observeScreen } from "../lib/harness-screens/screen-observer.mjs";
 import { Runner } from "../lib/runner.mjs";
+import { RunnerScreens } from "../lib/runner-screens.mjs";
 import { PluginProcesses } from "../lib/service-plugins.mjs";
-import { runOneControl, runTerminalControlPass } from "../lib/plugins/aify-comms/terminal-controls.mjs";
+import { carryTerminal, runOneControl, runTerminalControlPass } from "../lib/plugins/aify-comms/terminal-controls.mjs";
+import { screenActivitySender } from "../lib/plugins/aify-comms/screen-activity.mjs";
 
 const NOW = 1_790_950_000_600_000;
 const lifetime = (n) => `7f3c9e2a-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const L1 = lifetime(1);
 const guard = (over = {}) => ({ version: INPUT_GUARD_VERSION, agentId: "worker", lifetime: L1, require: "idle", ...over });
-const IDLE = { lifetime: L1, state: "idle", rule: "live_prompt_box", quiet: true };
+const IDLE = { lifetime: L1, state: "idle", rule: "live_prompt_box", quiet: true, prompt: true };
 
 /** A managed host whose Runner started `worker` as L1 on handle p1, and saw one turn open and close. */
 async function closedTurn(t, { close = true } = {}) {
@@ -96,6 +98,7 @@ test("an open, unseen or blocked turn, or a screen that is not this lifetime's c
     ["a working screen", {}, { ...IDLE, state: "working", rule: "live_turn_working" }],
     ["a dialog", {}, { ...IDLE, state: "blocked", rule: "folder-trust" }],
     ["a background shell", {}, { ...IDLE, state: "shell", rule: "aify_background_shell" }],
+    ["an idle word whose latest read showed no prompt", {}, { ...IDLE, rule: "default_known_agent_idle_fallback", prompt: false }],
   ];
   for (const [name, turn, sight] of cases) {
     const host = await closedTurn(t, turn);
@@ -189,6 +192,115 @@ test("THE SCREEN IS QUIET only when nothing has arrived since it was read and no
   assert.equal(observer.quiet(), false);
 });
 
+/** The real RunnerScreens and observer for one launcher, with a clock and timers the test runs by hand. */
+function realScreens(launcher) {
+  let clock = 1_000;
+  let showing = null;
+  const timers = [];
+  const words = [];
+  const ready = [];
+  const screens = new RunnerScreens({ timers: { now: () => clock,
+    schedule: (fn, delay) => { const timer = { fn, at: clock + delay }; timers.push(timer); return timer; },
+    cancel: (timer) => { const i = timers.indexOf(timer); if (i >= 0) timers.splice(i, 1); } } });
+  screens.start({ handle: "p1", lifetime: L1, launcher, read: async () => showing,
+    fileText: ["#!/bin/bash", 'HARNESS_WRAPPER_VERSION="0.6.0"', ""].join("\n") });
+  const settle = async () => {
+    for (let i = 0; timers.length && i < 50; i++) { const timer = timers.shift(); clock = Math.max(clock, timer.at); await timer.fn(); }
+  };
+  screens.watch("p1", { onActivity: (activity) => words.push(`${activity.state}/${activity.rule}`),
+    onReady: () => ready.push(screens.inputSight("p1")?.rule) });
+  return {
+    screens, words, ready, settle,
+    show: async (rows, title = "") => { showing = { rows: rows.split("\n"), title, progress: null }; screens.output("p1", "x"); await settle(); },
+  };
+}
+
+const CLAUDE_PROMPT = ["✻ Sautéed for 10s", "", `${"─".repeat(56)} WINDOWS ─`, "❯", "─".repeat(64),
+  "  ⏵⏵ auto mode on · ← for agents                     /rc"].join("\n");
+const CODEX_PROMPT = "─ Worked for 4m 59s ─\n\n› Ask Codex to do anything";
+const CODEX_VIEWER = "• Working (4s • esc to interrupt)\n› transcript\n"
+  + "↑/↓ to scroll · pgup/pgdn to move · home/end to jump · q to quit · esc to edit prev";
+
+test("THROUGH THE REAL SCREENS: each runtime's own prompt is written once; no prompt, an ignored read or new output is not", async (t) => {
+  const host = await closedTurn(t);
+  const attempt = (screens) => {
+    const fake = pty();
+    const result = guardedWrite({ stateHost: host, runner: { inputSight: (h) => screens.inputSight(h), write: fake.write } },
+      "p1", "/compact\r", "", guard());
+    return { result, writes: fake.writes.length, sight: screens.inputSight("p1") };
+  };
+  const allowed = (r, name) => assert.deepEqual([r.result, r.writes], [{ written: true }, 1], `${name}: ${JSON.stringify(r.sight)}`);
+  const refused = (r, name) => assert.deepEqual([r.result.refusal, r.writes], [REFUSAL.NOT_IDLE, 0], `${name}: ${JSON.stringify(r.sight)}`);
+
+  // CLAUDE: its prompt box is a prompt; blank rows and plain text read idle by fallback and are not.
+  const claude = realScreens("/w/claude-aify");
+  await claude.show(CLAUDE_PROMPT);
+  assert.equal(claude.screens.inputSight("p1").rule, "live_prompt_box", "the control: the fixture is Claude's prompt box");
+  allowed(attempt(claude.screens), "claude prompt box");
+  for (const [name, rows] of [["blank rows", ""], ["plain text", "some transcript output"]]) {
+    await claude.show(rows);
+    assert.equal(claude.screens.inputSight("p1").state, "idle", `${name}: the word still reads idle, as before`);
+    refused(attempt(claude.screens), `claude ${name}`);
+  }
+  await claude.show(CLAUDE_PROMPT);
+  allowed(attempt(claude.screens), "claude prompt box again");
+  claude.screens.output("p1", "x");
+  refused(attempt(claude.screens), "claude output not yet read");
+  await claude.settle();
+  allowed(attempt(claude.screens), "claude once the output is read");
+  assert.deepEqual(claude.ready, ["live_prompt_box", "live_prompt_box", "live_prompt_box"],
+    "ready is told once each time the prompt comes back, and never for a fallback idle");
+
+  // CODEX: an idle title is a prompt; a transcript viewer read in between is ignored for the word but clears the prompt.
+  const codex = realScreens("/w/codex-aify");
+  await codex.show(CODEX_PROMPT, "project");
+  assert.equal(codex.screens.inputSight("p1").rule, "osc_title_idle", "the control: Codex's idle title");
+  allowed(attempt(codex.screens), "codex idle title");
+  await codex.show(CODEX_VIEWER, "project");
+  assert.deepEqual([codex.screens.inputSight("p1").state, codex.screens.inputSight("p1").rule], ["idle", "osc_title_idle"],
+    "the ignored read keeps the earlier word, as before");
+  refused(attempt(codex.screens), "codex transcript viewer");
+  await codex.show(CODEX_PROMPT, "project");
+  allowed(attempt(codex.screens), "codex back at its prompt");
+  assert.deepEqual(codex.words, ["idle/osc_title_idle"], "the prompt coming back reported no second word");
+  assert.deepEqual(codex.ready, ["osc_title_idle", "osc_title_idle"], "the word stayed idle, so readiness is the only wake");
+
+  // HERMES: its idle title is a prompt; a read of nothing at all clears it.
+  const hermes = realScreens("/w/hermes-aify");
+  await hermes.show("", "✓ done");
+  assert.equal(hermes.screens.inputSight("p1").rule, "osc_title_idle", "the control: Hermes's idle title");
+  allowed(attempt(hermes.screens), "hermes idle title");
+  await hermes.show("", "");
+  refused(attempt(hermes.screens), "hermes with no title");
+  assert.deepEqual(hermes.ready, ["osc_title_idle"]);
+});
+
+test("THE READINESS FRAME goes to the service though the word is unchanged; a repeated word still does not", async () => {
+  const sent = [];
+  const sender = screenActivitySender({ send: async (activity) => { sent.push(activity); }, log: () => {} });
+  const idle = { state: "idle", rule: "osc_title_idle", observedAt: "t" };
+  sender.note(idle);
+  await new Promise((resolve) => setImmediate(resolve));
+  sender.note(idle);
+  sender.note({ ...idle, inputReady: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(sent, [idle, { ...idle, inputReady: true }]);
+
+  // Through the plugin's carried terminal: readiness posts one frame with the current word; the heartbeat's word has none.
+  const posts = [];
+  let reader = null;
+  let beat = null;
+  const processes = { subscribe: () => () => {}, screenActivity: () => idle,
+    watchScreen: (handle, given) => { reader = given; return () => {}; } };
+  carryTerminal({ processes, api: { terminalOutput: async (id, body) => { posts.push([id, body]); } }, log: () => {},
+    handles: { isUnready: () => false, activityFrom: (id, read) => { beat = read; } }, terminalId: "t1", handle: "p1",
+    sender: { suppressStatus() {}, send() {}, forget() {}, async drained() { return true; } } });
+  reader.onReady();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(posts, [["t1", { output: "", activity: { ...idle, inputReady: true } }]]);
+  assert.equal(beat().inputReady, undefined, "the heartbeat never carries readiness");
+});
+
 test("THE PLUGIN: a guarded input goes only through the guard and reports refused, completed or failed by that answer", async () => {
   const run = async (processes, { unready = false, held = "p1", body = { text: "/compact\r", guard: guard() } } = {}) => {
     const reports = [];
@@ -215,7 +327,10 @@ test("THE PLUGIN: a guarded input goes only through the guard and reports refuse
     const failed = await run(processes(answer));
     assert.equal(failed.reports[0].status, "failed", JSON.stringify(answer));
     assert.equal(failed.reports[0].refusal, undefined, "an unknown outcome is never a refusal");
+    assert.equal(failed.reports[0].terminalStatus, "attached", "the service ends a terminal whose failed control names no status");
   }
+  const gone = await run(processes({ written: "unknown" }), { held: "" });
+  assert.equal(gone.reports[0].refusal.code, REFUSAL.LIFETIME_ENDED, "the control: no held process is refused before any write");
   const unwired = await run({ write: (...args) => { plain.push(args); return { ok: true }; } });
   assert.deepEqual(unwired.reports[0].refusal, { code: REFUSAL.GUARD_INVALID });
   assert.deepEqual((await run(processes({ written: true }), { unready: true })).reports[0].refusal, { code: REFUSAL.NOT_IDLE });
