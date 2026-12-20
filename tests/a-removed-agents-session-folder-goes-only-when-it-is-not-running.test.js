@@ -330,13 +330,17 @@ test("A REAL DAEMON, A SERVICE'S REMOVAL: the request it claims removes the defi
   // The service: one removal on the first claim, a result taken, everything else answered empty.
   const reports = [];
   let claims = 0;
+  // THE RESULT IS THE EVENT WAITED FOR, not the folder: the store removes the folder before it hands back the report
+  // the daemon then posts (lib/plugins/aify-comms/definition-sync.mjs), so a folder already gone proves no report.
+  let resultTaken;
+  const taken = new Promise((resolve) => { resultTaken = resolve; });
   const service = createServer((request, response) => {
     let text = "";
     request.on("data", (chunk) => { text += chunk; });
     request.on("end", () => {
       const send = (status, body) => { response.writeHead(status, { "Content-Type": "application/json" }); response.end(JSON.stringify(body)); };
       if (/\/definition-requests\/claim$/.test(request.url)) return send(200, { requests: claims++ === 0 ? [removal] : [] });
-      if (/\/definition-requests\/[^/]+\/result$/.test(request.url)) { reports.push(JSON.parse(text || "{}")); return send(200, {}); }
+      if (/\/definition-requests\/[^/]+\/result$/.test(request.url)) { reports.push(JSON.parse(text || "{}")); resultTaken(); return send(200, {}); }
       if (/\/(spawn-requests|lifecycle-requests|model-reads)\/claim$|\/terminals\/controls\/claim$/.test(request.url)) return send(200, { requests: [] });
       return send(200, {});
     });
@@ -351,7 +355,9 @@ test("A REAL DAEMON, A SERVICE'S REMOVAL: the request it claims removes the defi
   child.stdout.on("data", (chunk) => { output += chunk; });
   child.stderr.on("data", (chunk) => { output += chunk; });
   const deadline = Date.now() + 45_000;
-  while (fs.existsSync(path.join(root, "worker")) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+  let expire;
+  await Promise.race([taken, new Promise((resolve) => { expire = setTimeout(resolve, deadline - Date.now()); })]);
+  clearTimeout(expire);
   assert.equal(claims > 0, true, `the daemon never claimed a definition request. Daemon said:\n${output}`);
   assert.deepEqual(reports.map((r) => r.status ?? r.result?.status), ["done"], `reports: ${JSON.stringify(reports)}\n${output}`);
   assert.ok(!fs.existsSync(path.join(root, "worker")), `the service's removal left the folder. Daemon said:\n${output}`);
