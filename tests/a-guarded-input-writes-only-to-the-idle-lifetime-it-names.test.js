@@ -247,7 +247,7 @@ test("A PROMPT ON THE ROWS is a visible-idle rule read from the viewport; only C
   assert.deepEqual([...viewportPromptRules(titleOnly)], ["rows"]);
 });
 
-test("AN EMPTY PROMPT is the rule's own input area with its own marker taken off; any draft or placeholder is not", () => {
+test("AN EMPTY PROMPT is the rule's own input area with its own marker taken off; on plain rows alone any text there is a draft", () => {
   const claude = manifestForRuntime("claude");
   const box = (...inner) => ({ screen: ["", "─".repeat(60), ...inner, "─".repeat(60), "  footer", ""].join("\n") });
   for (const inner of [["❯"], ["❯ "], ["  ❯   "]]) assert.equal(promptIsEmpty(claude, "live_prompt_box", box(...inner)), true, JSON.stringify(inner));
