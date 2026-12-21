@@ -61,7 +61,7 @@ async function fixture(t, over = {}) {
   const calls = [], reports = [], timers = new Map(); let nextTimer = 0;
   const sender = new AgentStateSender({ identity: { machineId: "win32:fixture", instance: "default", generation: 10, incarnationId: "fixture-boot" },
     stateHost: host, definitions, lifecycle: { stopFacts: () => new Map() },
-    observedHarnesses: async () => { observations++; if (harnessHold) await harnessHold.promise; if (harnessFailure) throw new Error("secret-harness"); return new Set(["claude"]); },
+    observedHarnesses: async () => { if (++observations > 100) sender.stop(); /* a sender that wakes itself fails here, not hangs */ if (harnessHold) await harnessHold.promise; if (harnessFailure) throw new Error("secret-harness"); return new Set(["claude"]); },
     readRegistry: () => { if (registryFailure) throw new Error("secret-registry"); return typeof services === "string" ? services : JSON.stringify({ version: 1, services }); },
     credentialOptions: () => ({ root: path.join(home, "credentials"), env: {} }),
     nowMs: () => clock, fetchImpl: async (url, options) => { const body = JSON.parse(options.body); envelope(body); calls.push({ url, options, body }); return response(); },
@@ -170,6 +170,50 @@ test("physical aliases are occupied before deferred credentials and until actual
   await f.tick(); assert.equal(f.calls.length, 1); remote.resolve(response()); await flush(); await f.tick();
   assert.equal(f.calls.length, 2, "alias B has its own initial snapshot");
   assert.equal(f.calls[1].body.kind, "snapshot"); assert.equal(f.calls[1].body.publication, 2);
+});
+
+test("a change that lands while a report is in flight goes out as soon as it settles, answered or failed, with no other tick", async (t) => {
+  for (const [name, settle] of [["answered", (held) => held.resolve(response())], ["failed", (held) => held.reject(new Error("reset"))]]) {
+    const pending = [];
+    const f = await fixture(t, { fetchImpl: async (_url, options) => { const held = defer(); pending.push(held);
+      f.calls.push({ body: JSON.parse(options.body) }); return held.promise; } });
+    const lead = (call) => f.calls[call].body.agents.find((row) => row.agentId === "lead")?.lifetime ?? null;
+    await f.tick();
+    assert.deepEqual([f.calls.length, lead(0)], [1, L], name);
+    f.live(false); await f.tick(); await f.tick();
+    assert.equal(f.calls.length, 1, `${name}: one report at a time`);
+    const observed = f.observations();
+    settle(pending[0]); await until(() => f.calls.length === 2);
+    assert.equal(lead(1), null, `${name}: the change that landed meanwhile`);
+    assert.equal(f.observations(), observed + 1, `${name}: two skipped ticks share one evaluation, read after the settlement`);
+
+    // A SECOND CHANGE DURING THAT SEND is not lost either.
+    f.live(true); f.resident(M); await f.tick();
+    assert.equal(f.calls.length, 2, name);
+    settle(pending[1]); await until(() => f.calls.length === 3);
+    assert.equal(f.calls[2].body.agents.find((row) => row.agentId === "lead").lifetime, M, `${name}: the second change`);
+
+    // AND IT ENDS THERE: nothing was skipped during the last send, so its settlement evaluates nothing.
+    const last = f.observations();
+    settle(pending[2]); await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual([f.calls.length, f.observations()], [3, last], `${name}: a settled report woke another with nothing skipped`);
+  }
+});
+
+test("two names for one address do not wake each other, and a stopped sender evaluates nothing more", async (t) => {
+  const pending = [];
+  const f = await fixture(t, { fetchImpl: async (_url, options) => { const held = defer(); pending.push(held);
+    f.calls.push({ body: JSON.parse(options.body) }); return held.promise; } });
+  f.services({ a: target(), b: target({ endpoint: "http://fixture.invalid/api/v1" }) });
+  await f.tick(); assert.equal(f.calls.length, 1);
+  const observed = f.observations();
+  pending[0].resolve(response()); await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual([f.calls.length, f.observations()], [1, observed], "one name waiting for the other is not a skipped change");
+  await f.tick(); assert.equal(f.calls.length, 2, "control: the other name has its turn on the next evaluation");
+  await f.tick(); f.sender.stop();
+  const stopped = f.observations();
+  pending[1].resolve(response()); await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual([f.calls.length, f.observations()], [2, stopped], "a skipped change after stop() is never sent");
 });
 
 test("repoint/remove/re-add retire slots, retain old physical occupancy and fence late ACK", async (t) => {
