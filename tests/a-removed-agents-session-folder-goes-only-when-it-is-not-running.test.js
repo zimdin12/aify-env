@@ -330,8 +330,8 @@ test("A REAL DAEMON, A SERVICE'S REMOVAL: the request it claims removes the defi
   // The service: one removal on the first claim, a result taken, everything else answered empty.
   const reports = [];
   let claims = 0;
-  // THE RESULT IS THE EVENT WAITED FOR, not the folder: the store removes the folder before it hands back the report
-  // the daemon then posts (lib/plugins/aify-comms/definition-sync.mjs), so a folder already gone proves no report.
+  // BOTH ARE WAITED FOR, in either order: the store starts the folder's removal as it hands back the report
+  // (SessionFolders.notice), and the daemon posts that report without waiting for it.
   let resultTaken;
   const taken = new Promise((resolve) => { resultTaken = resolve; });
   const service = createServer((request, response) => {
@@ -358,6 +358,7 @@ test("A REAL DAEMON, A SERVICE'S REMOVAL: the request it claims removes the defi
   let expire;
   await Promise.race([taken, new Promise((resolve) => { expire = setTimeout(resolve, deadline - Date.now()); })]);
   clearTimeout(expire);
+  while (fs.existsSync(path.join(root, "worker")) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(claims > 0, true, `the daemon never claimed a definition request. Daemon said:\n${output}`);
   assert.deepEqual(reports.map((r) => r.status ?? r.result?.status), ["done"], `reports: ${JSON.stringify(reports)}\n${output}`);
   assert.ok(!fs.existsSync(path.join(root, "worker")), `the service's removal left the folder. Daemon said:\n${output}`);
