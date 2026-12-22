@@ -2,8 +2,8 @@
 
 Agreed format, not built yet ([aify-wrapper#39](https://github.com/zimdin12/aify-wrapper/issues/39)). A version manager
 such as nvm takes npm's global commands off PATH when it switches Node. So the stack keeps its own copy of Node and its
-own commands. **`aify-env install` is the only writer** of everything below. aify-comms' installer and
-`aify-wrapper-check` only read it.
+own commands. **aify-env's install is the only writer** of everything below. aify-comms' installer starts it, and
+`aify-wrapper-check` only reads. None of the three installs into npm's global folder.
 
 ## Files
 
@@ -19,8 +19,9 @@ its own. The command folder is `~/.local/bin`.
 | `<commands>/<name>`, `<commands>/<name>.cmd` | One command, for sh and for cmd (Windows only). Their bytes never change. |
 | `<commands>/aify-commands.paths` | Where the commands find Node and their scripts. An update replaces only this file. |
 
-A linked checkout is not copied into `packages/`: its scripts are named where they are. It is for development, and changing
-it changes what is running.
+An install puts in place the aify-env it runs from, and copies it whole. Nothing it writes names the folder it ran from, so
+that folder may be deleted afterwards. With `--link` a developer names a checkout in place instead. That is a **linked
+checkout**: its `script` lies outside `<root>`, a change to it changes what is running, and no installer replaces it.
 
 ## `aify-commands.paths`
 
@@ -70,16 +71,24 @@ while it runs goes on in the middle of the new text.
 
 ## Reading
 
-- **No record:** the stack is not installed this way, and the reader's earlier rule applies.
+- **No record:** the stack is not installed this way yet. That is not a fault.
 - **A record that cannot be read, or whose version or keys differ:** refused by name. No fallback.
 - **A command is ours** when its folder is `commandsDir`, the record names it, and the file has the recorded hash.
 - A hash here shows that a file changed. It does not protect against somebody who can write to the user's own folders.
 
-**aify-comms' installer**, when there is a record, never installs into npm's global folder. It runs the recorded install
-step with the recorded `node.path`, whatever PATH finds, and leaves every update to it. It refuses when either file is
-missing. When PATH finds no `aify-env`, or one that is not ours (npm's own bin included), it finishes the install, then
-reports that check as failed by name, with both paths and the exact step, and exits with an error. Without a record it
-accepts npm's own bin, as today.
+**aify-comms' installer** brings the aify-env it needs by itself, for a first install and for an update:
+
+| What it finds | What it runs |
+|---|---|
+| A record whose aify-env can do what aify-comms needs | the recorded install step, with the recorded `node.path` |
+| No record, or a recorded aify-env that is too old or has files missing | it installs aify-env into a temporary folder, runs that copy's install step, and deletes the folder |
+| A linked checkout that is too old | nothing: it stops and names the checkout to update |
+| No record, and PATH finds a checkout that `npm link` put there | nothing: it stops and says to run that checkout's own `./install.sh` |
+
+- It passes `--take-over-commands` on when the user gives it. Otherwise the user could not get past a file that is not ours.
+- When PATH then finds no `aify-env`, or first one in another folder, it reports that check as failed by name, with both
+  paths and the exact step, and exits with an error. For an older one that npm installed, the step is
+  `npm uninstall -g aify-env aify-wrapper`. The flag does not help there, because it covers only the command folder.
 
 **`aify-wrapper-check`** fails, by name, when:
 - PATH finds a recorded command nowhere, or first in another folder, such as a version manager's;
@@ -126,21 +135,16 @@ exact step for this system, and exits with an error. It never changes PATH itsel
 **Nothing deletes an old folder.** `aify-env doctor` lists each folder under `node/` and `packages/` that neither the record
 nor an installed launcher names, with its size, and says that a program started earlier may still use it.
 
-## First start
+## First start and updates
 
-Before the copy exists, the user's own Node runs the install once, from a clone of aify-env:
+Both are one command, and it can come from either side:
 
-```
-node bin/aify-env.mjs install
-```
+- `./install.sh` of aify-comms, which brings aify-env as above;
+- `./install.sh` in a clone of aify-env.
 
-Any Node the install supports will do, whichever version manager provides it. The install copies the Node that runs it.
-Supported is Node 22.20 or later within 22, and the install refuses any other version by name. A newer major version is
-added once aify-env's tests have passed on it.
-
-**An update** is the same command from a newer clone. An install puts in place the aify-env it runs from, so run from the
-recorded copy it only repairs. When the recorded aify-env is older than the one aify-comms needs, the aify-comms installer
-says so and prints this command.
+Until there is a copy, the Node on PATH runs it, whichever version manager provides it. The install copies the Node that
+runs it. Supported is Node 22.20 or later within 22, and the install refuses any other version by name. A newer major
+version is added once aify-env's tests have passed on it.
 
 ## Commands in v1
 
