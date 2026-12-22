@@ -27,7 +27,8 @@ cd aify-env
 ```
 
 It needs Node 22.20 or later within 22, git, and on Windows Git for Windows. On Linux it also needs `python3`, `make` and
-a C++ compiler, because node-pty is built there.
+a C++ compiler, because node-pty is built there: `sudo apt install python3 build-essential`, or
+`sudo dnf install python3 make gcc-c++`.
 
 **It installs copies, so the clone may be deleted afterwards.** Node, aify-env and aify-wrapper go into the stack's own
 folder: `%LOCALAPPDATA%\aify` on Windows, `~/.local/share/aify` elsewhere. The commands go into `~/.local/bin`. A version

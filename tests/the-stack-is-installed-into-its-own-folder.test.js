@@ -171,10 +171,11 @@ test('the commands run from their own copies, through an update that is stopped 
   await t.test('a dependency that npm passes over stops the install, by name, and the old commands stay', () => {
     const three = h.source('three'), file = path.join(three.from, 'package.json'), before = packages(), record = h.record();
     const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
-    fs.writeFileSync(file, JSON.stringify({ ...manifest, optionalDependencies: { ...manifest.optionalDependencies, 'aify-not-to-be-had': '1.0.0' } }));
+    fs.writeFileSync(file, JSON.stringify({ ...manifest, optionalDependencies: { ...manifest.optionalDependencies, 'node-pty': '1.1.0' } })); // not in the empty cache, and there is no network
     const { status, out } = h.install(three);
     assert.equal(status, 78, out);
-    assert.match(out, /REFUSED npm did not install aify-not-to-be-had\. .*so nothing was changed/);
+    assert.match(out, /REFUSED npm did not install node-pty\. .*so nothing was changed/);
+    if (!windows) assert.match(out, /sudo apt install python3 build-essential\. Fedora: sudo dnf install python3 make gcc-c\+\+/);
     assert.deepEqual(packages(), before);
     assert.deepEqual(h.record(), record);
     assert.deepEqual(new Set(labels(env)), new Set(['two']));
@@ -245,6 +246,12 @@ test("somebody else's files stop the install, or are moved to a backup; and chec
   const changed = h.install(packages, { digest });
   assert.equal(changed.status, 78, changed.out);
   assert.match(changed.out, /is not the one this aify-env was tested with/);
+  assert.deepEqual(h.record(), inPlace);
+  const manifest = path.join(packages.wrapper, 'package.json');
+  fs.writeFileSync(manifest, JSON.stringify({ ...JSON.parse(fs.readFileSync(manifest, 'utf8')), dependencies: { 'aify-gone': '1.0.0' } }));
+  assert.match(h.install(packages).out, /REFUSED the linked checkout .*aify-wrapper lacks aify-gone\. Run npm install there/);
+  fs.renameSync(path.join(packages.from, 'node_modules'), path.join(packages.from, 'gone'));
+  assert.match(h.install(packages).out, /REFUSED the linked checkout .*aify-env lacks aify-fixture-dep\. Run npm install there/);
   assert.deepEqual(h.record(), inPlace);
   const other = h.install(h.source('two'));
   assert.equal(other.status, 0, other.out);
