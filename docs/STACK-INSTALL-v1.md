@@ -14,6 +14,8 @@ its own. The command folder is `~/.local/bin`.
 | Path | What it is |
 |---|---|
 | `<root>/node/<version>/` | A copy of Node together with its npm. Never changed once a record names it. |
+| `<root>/node/<version>.<process id>.partial/` | A copy that is being made, renamed when it is whole. One that is left over is of no use. |
+| `<root>/install.lock` | Held by the install that is running: its process id and when that process started. |
 | `<root>/packages/<UTC time>/` | An npm prefix holding aify-env and aify-wrapper, given to every npm call by name. Never changed once a record names it. |
 | `<root>/stack.json` | The record: what the install wrote. |
 | `<root>/backup/<UTC time>/` | Files that were taken over. |
@@ -122,7 +124,8 @@ the old record names still exists, so a reader of the old record finds working f
 ## Writing
 
 1. Copy Node with its npm, then run the copy once with `--version`. If that fails, stop with its message. An install that
-   already runs from the recorded copy copies nothing.
+   already runs from the recorded copy copies nothing. When the folder for this version holds another build of Node, it is
+   used if the record names it and it has its recorded hash. Otherwise the install stops and says what to delete.
 2. Install the packages with the copy, into a new `packages/<UTC time>/`. When no package changes, keep the recorded folder.
 3. Write `aify-commands.paths` to a temporary name, then rename it.
 4. Write the command files that are missing.
@@ -140,7 +143,12 @@ Stopped before step 3, the old commands work as before. Stopped after it, runnin
 two things count as ours although no record names them yet: a command file with exactly the bytes the install writes, and
 a paths file whose `node` is a copy under `<root>/node/`.
 
-**Two installs at once:** the second one stops and names the first.
+**Two installs at once:** the second one stops and names the first. A lock whose process is gone does not count, and neither
+does one whose process id now belongs to a process that started at another time.
+
+**A record that cannot be used does not stop the install,** which is its repair. Without a usable record, a command file is
+ours only with exactly the bytes the install writes. The install then puts in copies, says so, and `--link` has to be given
+again for a linked checkout. It does not guess one from the old paths file.
 
 **A file of the same name that is not ours** stops the install before step 1. It lists every such file. On Windows that
 includes a file with another extension that Windows or PowerShell starts, such as `aify-env.ps1`. With
@@ -148,8 +156,11 @@ includes a file with another extension that Windows or PowerShell starts, such a
 So a copy or a package install that fails leaves the old commands in place. It never touches a name that is not in the
 command list.
 
-**The command folder is not on PATH, or PATH finds another file first:** the install finishes its files, reports that check as failed by name, prints the
-exact step for this system, and exits with an error. It never changes PATH itself.
+**The command folder is not on PATH, or PATH finds another file first:** the install still does everything it was asked to do,
+including connecting services and rendering launchers. It then reports that check as failed by name and **exits 79**. Its last
+lines say that everything is installed and connected, and that only the PATH step for this system is missing. On a new Linux
+account that step is often just a new terminal. It never changes PATH itself. Exit 79 means nothing else: a run in which
+anything else failed or was refused exits 78, as before, and names the PATH step beside it.
 
 **Nothing deletes an old folder.** `aify-env doctor` lists each folder under `node/` and `packages/` that neither the record
 nor an installed launcher names, with its size, and says that a program started earlier may still use it.

@@ -1,0 +1,232 @@
+// `aify-env install` writes the stack's own Node, packages, commands and record as docs/STACK-INSTALL-v1.md says.
+//
+// The bug this comes before (aify-wrapper#39): a version manager takes npm's global commands off PATH when it switches
+// Node. What replaces them must not depend on the folder or the Node it was installed from, and an install that is
+// stopped anywhere must leave commands that work. So these are real installs, of two small packages, with the real npm.
+
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+
+import { resolveExecutable } from '../lib/interpreter.mjs';
+import { observedBirth } from '../lib/process-birth.mjs';
+import { ProcessIdentityProbe } from '../lib/process-identity.mjs';
+import { npmFolder, payloadDigest, supportedNode } from '../lib/stack-packages.mjs';
+import { pathsText } from '../lib/stack-commands.mjs';
+import { readStackRecord, stackRoot } from '../lib/stack-record.mjs';
+
+const CHILD = fileURLToPath(new URL('./_stack-install-child.mjs', import.meta.url));
+const windows = process.platform === 'win32';
+const sha256 = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+
+/** A home whose name has a letter cmd.exe's code page may not hold, and two packages to install into it. */
+function host(t) {
+  const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'aify-stack-')));
+  t.after(() => fs.rmSync(top, { recursive: true, force: true, maxRetries: 5 }));
+  const home = path.join(top, 'home-ő'), data = path.join(home, 'data');
+  const env = { LOCALAPPDATA: data, XDG_DATA_HOME: data, npm_config_offline: 'true', npm_config_cache: path.join(top, 'cache') };
+  const root = stackRoot({ env, home }), commands = path.join(home, '.local', 'bin');
+  const put = (file, text, mode) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text, { mode }); return file; };
+  const tell = (label) => `#!/usr/bin/env node\nconsole.log(JSON.stringify({ label: ${JSON.stringify(label)}, node: process.execPath, args: process.argv.slice(2) }));\n`;
+  const source = (label) => {
+    const from = path.join(top, label, 'aify-env'), wrapper = path.join(top, label, 'aify-wrapper');
+    put(path.join(from, 'package.json'), JSON.stringify({ name: 'aify-env', version: '1.0.0', bin: { 'aify-env': 'bin/aify-env.mjs' } }));
+    put(path.join(from, 'bin', 'aify-env.mjs'), tell(label), 0o755);
+    put(path.join(wrapper, 'package.json'), JSON.stringify({ name: 'aify-wrapper', version: '1.0.0', bin: { 'aify-wrapper-check': 'check.mjs', 'aify-wrapper-install': 'install.sh' } }));
+    put(path.join(wrapper, 'check.mjs'), tell(`${label} check`), 0o755);
+    put(path.join(wrapper, 'install.sh'), `#!/usr/bin/env bash\nprintf '%s|' ${label} "$(basename "$0")" "$@"\n`, 0o755);
+    return { from, wrapper };
+  };
+  const install = (packages, { node = process.execPath, extra = {}, ...more } = {}) => {
+    const { status, stdout, stderr } = spawnSync(node, [CHILD, JSON.stringify({ home, env: { ...env, ...extra }, ...packages, ...more })], { encoding: 'utf8' });
+    return { status, out: stdout + stderr };
+  };
+  return { top, home, env, root, commands, put, source, install,
+    record: () => readStackRecord({ env, home }), paths: path.join(commands, 'aify-commands.paths') };
+}
+
+/** What a command prints, started as sh starts it, and as cmd.exe does with nothing of Git or Node on PATH. */
+function outputs(file, ...args) {
+  const sh = spawnSync(resolveExecutable('bash'), ['-c', '"$0" "$@"', file, ...args], { encoding: 'utf8' });
+  const bare = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== 'PATH'));
+  const cmd = windows && spawnSync('cmd.exe', ['/d', '/s', '/c', `""${file}.cmd" ${args.map((arg) => `"${arg}"`).join(' ')}"`], { env: { ...bare, PATH: path.join(process.env.SystemRoot, 'System32') }, encoding: 'utf8', windowsVerbatimArguments: true });
+  return [sh, ...(cmd ? [cmd] : [])].map(({ status, stdout, stderr }) => { assert.equal(status, 0, stderr + stdout); return stdout; });
+}
+const labels = (file) => outputs(file).map((text) => JSON.parse(text).label);
+
+test('the commands run from their own copies, through an update that is stopped at each step', async (t) => {
+  const h = host(t), one = h.source('one'), two = h.source('two');
+  const env = path.join(h.commands, 'aify-env');
+  const packages = () => fs.readdirSync(path.join(h.root, 'packages'));
+
+  await t.test('a first install stopped before the paths file is finished by the next one', () => {
+    assert.equal(h.install(one, { end: { before: 'aify-commands.paths' } }).status, 9);
+    assert.equal(fs.existsSync(env), false);
+    const { status, out } = h.install(one);
+    assert.equal(status, 0, out);
+    assert.doesNotMatch(out, /copying Node/, 'the whole copy the stopped install made is used');
+  });
+
+  await t.test('every command runs with the own Node, although the folder it came from is gone', () => {
+    fs.rmSync(path.join(h.top, 'one'), { recursive: true });
+    const node = fs.realpathSync.native(h.record().node.path);
+    assert.ok(node.startsWith(h.root + path.sep));
+    for (const text of outputs(env, 'a', 'b c')) assert.deepEqual(JSON.parse(text), { label: 'one', node, args: ['a', 'b c'] });
+    assert.deepEqual(new Set(labels(path.join(h.commands, 'aify-wrapper-check'))), new Set(['one check']));
+    for (const text of outputs(path.join(h.commands, 'aify-wrapper-install'), 'b c')) assert.equal(text, 'one|install.sh|b c|');
+  });
+
+  await t.test('the record names what is there, and the stack holds nothing else', () => {
+    const record = h.record();
+    assert.deepEqual(Object.keys(record.commands).sort(), ['aify-env', 'aify-wrapper-check', 'aify-wrapper-install']);
+    assert.equal(record.commands['aify-wrapper-install'].type, 'bash');
+    assert.equal(record.node.sha256, sha256(record.node.path));
+    assert.equal(record.paths.sha256, sha256(h.paths));
+    for (const { script, files } of Object.values(record.commands)) {
+      assert.ok(fs.statSync(script).isFile() && script.startsWith(record.npmPrefix + path.sep));
+      for (const [name, hash] of Object.entries(files)) assert.equal(hash, sha256(path.join(record.commandsDir, name)));
+    }
+    assert.deepEqual(fs.readdirSync(h.root).sort(), ['node', 'packages', 'stack.json']);
+    assert.deepEqual(fs.readdirSync(h.commands).sort(), ['aify-commands.paths', ...Object.values(record.commands).flatMap(({ files }) => Object.keys(files))].sort());
+  });
+
+  const first = h.record(), bytes = fs.readFileSync(env);
+  await t.test('an update stopped after its packages leaves the old commands and record', () => {
+    assert.equal(h.install(two, { end: { before: 'aify-commands.paths' } }).status, 9);
+    assert.deepEqual(new Set(labels(env)), new Set(['one']));
+    assert.deepEqual(h.record(), first);
+  });
+  await t.test('an update stopped after the paths file has moved every command to the new packages', () => {
+    assert.equal(h.install(two, { end: { after: 'aify-commands.paths' } }).status, 9);
+    assert.deepEqual(new Set(labels(env)), new Set(['two']));
+    assert.deepEqual(new Set(labels(path.join(h.commands, 'aify-wrapper-check'))), new Set(['two check']));
+    assert.deepEqual(h.record(), first);
+  });
+  await t.test('running it again completes it, and deletes no older folder', () => {
+    const { status, out } = h.install(two);
+    assert.equal(status, 0, out);
+    assert.notEqual(h.record().npmPrefix, first.npmPrefix);
+    assert.equal(h.record().paths.sha256, sha256(h.paths));
+    assert.ok(fs.existsSync(first.commands['aify-env'].script));
+    assert.deepEqual(fs.readFileSync(env), bytes, "a command's bytes never change");
+    assert.equal(fs.existsSync(path.join(h.root, 'install.lock')), false);
+  });
+
+  await t.test('the same packages again install nothing, also when the own Node runs it', () => {
+    const before = packages(), record = h.record();
+    const { status, out } = h.install(two, { node: record.node.path });
+    assert.equal(status, 0, out);
+    assert.doesNotMatch(out, /copying|installing/);
+    assert.deepEqual(packages(), before);
+    assert.deepEqual(h.record(), record);
+  });
+  await t.test('a command file that is missing is written again', () => {
+    fs.rmSync(env);
+    assert.equal(h.install(two).status, 0);
+    assert.deepEqual(fs.readFileSync(env), bytes);
+  });
+
+  await t.test('another build of the same Node is used only when the record vouches for it', () => {
+    const record = h.record(), file = path.join(h.root, 'stack.json');
+    fs.appendFileSync(record.node.path, '\0');
+    const refused = h.install(two);
+    assert.equal(refused.status, 78, refused.out);
+    assert.match(refused.out, /REFUSED .* holds another build of Node .*delete that folder, and run the install again/);
+    record.node.sha256 = sha256(record.node.path);
+    fs.writeFileSync(file, JSON.stringify(record));
+    const { status, out } = h.install(two);
+    assert.equal(status, 0, out);
+    assert.equal(h.record().node.sha256, record.node.sha256);
+  });
+  await t.test('a record that cannot be used is written again, and its commands count as ours by their bytes', () => {
+    const { node } = h.record();
+    fs.copyFileSync(process.execPath, node.path); // without a record nothing vouches for the other build
+    fs.writeFileSync(path.join(h.root, 'stack.json'), '{"version":');
+    const { status, out } = h.install(two);
+    assert.equal(status, 0, out);
+    assert.match(out, /stack\.json is not usable: it is not JSON; it is written again/);
+    assert.equal(h.record().paths.sha256, sha256(h.paths));
+    assert.deepEqual(new Set(labels(env)), new Set(['two']));
+  });
+});
+
+test("somebody else's files stop the install before it changes anything, all of them named", (t) => {
+  const h = host(t), packages = h.source('one');
+  const foreign = ['aify-env', 'aify-wrapper-check', ...(windows ? ['aify-env.ps1', 'aify-env.exe'] : [])].map((name) => h.put(path.join(h.commands, name), 'mine'));
+  h.put(h.paths, 'node=../../elsewhere/node\n');
+  h.put(path.join(h.commands, 'aify-other'), 'not a name of ours');
+  const { status, out } = h.install(packages);
+  assert.equal(status, 78, out);
+  assert.match(out, /REFUSED these files are not from this install, so nothing was changed/);
+  assert.deepEqual(out.split('\n').filter((line) => line.startsWith('  ')).map((line) => line.trim()).sort(), [...foreign, h.paths].sort());
+  for (const file of foreign) assert.equal(fs.readFileSync(file, 'utf8'), 'mine');
+  assert.deepEqual(fs.readdirSync(h.root), []);
+});
+
+test('an aify-wrapper that is not the tested one is refused before anything is copied', (t) => {
+  const h = host(t), packages = h.source('one');
+  const { status, out } = h.install(packages, { digest: 'a'.repeat(64) });
+  assert.equal(status, 78, out);
+  assert.match(out, /aify-wrapper from .* is not the one this aify-env was tested with/);
+  assert.deepEqual(fs.readdirSync(h.root), []);
+  assert.notEqual(payloadDigest(packages.wrapper), 'a'.repeat(64));
+});
+
+test('one install at a time: a running one is named, and one that has ended holds nobody up', (t) => {
+  const h = host(t), lock = path.join(h.root, 'install.lock');
+  const packages = { from: path.join(h.top, 'nowhere'), wrapper: '' }; // so an install that gets past the lock ends at once
+  const birth = observedBirth(process.pid, new ProcessIdentityProbe().probeSync([process.pid]).get(process.pid));
+  assert.ok(birth);
+  const ended = spawnSync(process.execPath, ['-e', '']).pid;
+  const other = birth.platform === 'linux' ? { ...birth, startTicks: `${birth.startTicks}1` } : { ...birth, createdAtUs: birth.createdAtUs - 1_000_000 };
+  const running = new RegExp(`another install is running \\(process ${process.pid}, since .*install\\.lock`);
+  for (const [name, holder, expected] of [
+    ['this process, still running', birth, running],
+    ['this process, by its id only', { pid: process.pid }, running],
+    ['a process with this id that started at another time', other, /npm could not pack/],
+    ['a process that has ended', { pid: ended }, /npm could not pack/],
+  ]) {
+    h.put(lock, `${JSON.stringify(holder)}\n`);
+    const { status, out } = h.install(packages);
+    assert.equal(status, 78, out);
+    assert.match(out, expected, name);
+    assert.equal(fs.existsSync(lock), expected === running, name);
+  }
+  h.put(lock, 'torn');
+  assert.match(h.install(packages).out, /another install is running \(process unknown/);
+});
+
+test('a copy of Node whose npm does not run is refused and leaves nothing', (t) => {
+  const h = host(t), packages = h.source('one');
+  // A Node with no npm beside it: npm then comes from PATH, here from another Node whose npm needs a newer one.
+  const node = path.join(h.top, 'bare', path.basename(process.execPath)), other = path.join(h.top, 'other');
+  fs.mkdirSync(path.dirname(node));
+  try { fs.linkSync(fs.realpathSync(process.execPath), node); } catch { fs.copyFileSync(process.execPath, node); }
+  const cli = path.join(other, 'node_modules', 'npm', 'bin', 'npm-cli.js');
+  // It packs, so the install reaches the copy, and fails when it is asked for its version.
+  h.put(cli, `if (process.argv[2] === '--version') { console.error('npm does not support this Node'); process.exit(1); }\nrequire(${JSON.stringify(path.join(npmFolder(fs.realpathSync(process.execPath), process.env), 'bin', 'npm-cli.js'))});\n`);
+  h.put(path.join(other, 'npm'), '', 0o755);
+  const { status, out } = h.install(packages, { node, extra: { PATH: other + path.delimiter + process.env.PATH } });
+  assert.equal(status, 78, out);
+  assert.match(out, /the copy of Node .* could not be made: npm-cli\.js answered "npm does not support this Node"/);
+  assert.deepEqual(fs.readdirSync(path.join(h.root, 'node')), []);
+  assert.equal(fs.existsSync(path.join(h.root, 'packages')), false);
+});
+
+test('only a Node that the tests passed on is taken', () => {
+  for (const version of ['22.20.0', '22.21.1']) assert.equal(supportedNode(version), '');
+  for (const version of ['20.19.0', '22.19.9', '23.1.0', '24.0.0']) assert.match(supportedNode(version), /is not supported: use Node 22\.20 or later within 22/);
+});
+
+test('a value in the paths file is relative, absolute only on another drive, and refused when it is not ASCII', () => {
+  const at = (file) => pathsText({ node: file }, 'C:\\Users\\ő\\.local\\bin', 'win32');
+  assert.equal(at('C:\\Users\\ő\\AppData\\node.exe'), 'node=../../AppData/node.exe\n');
+  assert.equal(at('D:\\node.exe'), 'node=D:/node.exe\n');
+  assert.throws(() => at('D:\\ő\\node.exe'), /cannot be named in aify-commands\.paths/);
+  assert.equal(pathsText({ node: '/home/u/n' }, '/home/u/.local/bin', 'linux'), 'node=../../n\n');
+});

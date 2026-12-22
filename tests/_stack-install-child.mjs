@@ -1,0 +1,21 @@
+// One run of the stack's install in its own process, which a test can end at a rename: `node _stack-install-child.mjs <json>`.
+// {home, env, from, wrapper, digest, end: {before|after: <file name>}}. A process that ends there runs no cleanup.
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+const { home, env, from, wrapper, digest = null, end = {} } = JSON.parse(process.argv[2]);
+const rename = fs.renameSync;
+fs.renameSync = (source, target) => {
+  if (path.basename(target) === end.before) process.exit(9);
+  rename(source, target);
+  if (path.basename(target) === end.after) process.exit(9);
+};
+const { StackInstall } = await import('../lib/stack-install.mjs');
+try {
+  const roots = await new StackInstall({ home, env: { ...process.env, ...env }, from, say: (line) => console.log(line) }).install({ wrapper: { source: wrapper, digest } });
+  console.log(`ROOTS ${JSON.stringify(roots)}`);
+} catch (error) {
+  console.log(`REFUSED ${error.message}`);
+  process.exitCode = 78;
+}
