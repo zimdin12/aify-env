@@ -92,7 +92,8 @@ Stopped before step 3, the old commands work as before. Stopped after it, runnin
 paths file with the content this run would write counts as ours, although the record does not name it yet.
 
 **A file of the same name that is not ours** stops the install before step 1. It lists every such file. With
-`--take-over-commands` it moves them to `backup/` and prints where. It never touches a name that is not in the command
+`--take-over-commands` it moves each one to `backup/` in step 4, just before its new file is written, and prints where.
+So a copy or a package install that fails leaves the old commands in place. It never touches a name that is not in the command
 list.
 
 **The command folder is not on PATH:** the install finishes its files, reports that check as failed by name, prints the
