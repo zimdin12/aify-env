@@ -13,13 +13,14 @@ its own. The command folder is `~/.local/bin`.
 | Path | What it is |
 |---|---|
 | `<root>/node/<version>/` | A copy of Node together with its npm. Never changed once a record names it. |
-| `<root>/packages/` | The npm prefix for aify-env and aify-wrapper, given to every npm call by name. |
+| `<root>/packages/<UTC time>/` | An npm prefix holding aify-env and aify-wrapper, given to every npm call by name. Never changed once a record names it. |
 | `<root>/stack.json` | The record: what the install wrote. |
 | `<root>/backup/<UTC time>/` | Files that were taken over. |
 | `<commands>/<name>`, `<commands>/<name>.cmd` | One command, for sh and for cmd (Windows only). Their bytes never change. |
 | `<commands>/aify-commands.paths` | Where the commands find Node and their scripts. An update replaces only this file. |
 
-A linked checkout is not copied into `packages/`: its scripts are named where they are.
+A linked checkout is not copied into `packages/`: its scripts are named where they are. It is for development, and changing
+it changes what is running.
 
 ## `aify-commands.paths`
 
@@ -28,12 +29,12 @@ one, and every other key is a command's name with its script.
 
 ```
 node=../../AppData/Local/aify/node/22.20.0/node.exe
-aify-env=../../AppData/Local/aify/packages/node_modules/aify-env/bin/aify-env.mjs
+aify-env=../../AppData/Local/aify/packages/20261222T043000Z/node_modules/aify-env/bin/aify-env.mjs
 ```
 
 - **A value is relative to the command folder, with forward slashes.** It is absolute only on another drive. cmd.exe reads
-  the file in the console's code page, so an absolute path under a user name such as `Jõgi` is not found. The command
-  adds its own folder, which cmd.exe handles correctly.
+  the file in the console's code page, so an absolute path under a user name with non-English letters is not found. The
+  command adds its own folder, which cmd.exe handles correctly.
 - A value that still is not ASCII is refused by the install, by name.
 - A command that finds no file, or no line for itself, prints one line naming the remedy and exits 78.
 
@@ -63,7 +64,9 @@ while it runs goes on in the middle of the new text.
 - UTF-8 without a byte order mark. Every key above is required, and no other key is allowed.
 - `type` is `node` or `bash`.
 - `files` maps each file name in `commandsDir` to its SHA-256. `.cmd` files are there on Windows only.
+- `npmPrefix` is the `packages/<UTC time>/` folder in use, or null when both packages are linked checkouts.
 - `paths.sha256` is the hash of `aify-commands.paths`.
+- The install step, `aify-env-install.mjs`, is in the same folder as the `script` of `aify-env`.
 
 ## Reading
 
@@ -72,35 +75,52 @@ while it runs goes on in the middle of the new text.
 - **A command is ours** when its folder is `commandsDir`, the record names it, and the file has the recorded hash.
 - A hash here shows that a file changed. It does not protect against somebody who can write to the user's own folders.
 
-**aify-comms' installer** accepts the `aify-env` it finds on PATH when it is ours by that rule and `node.path` and `script`
-exist. It also still accepts npm's own bin, as today.
+**aify-comms' installer**, when there is a record, never installs into npm's global folder. It runs the recorded install
+step with the recorded `node.path`, whatever PATH finds, and leaves every update to it. It refuses when either file is
+missing. When PATH finds no `aify-env`, or one that is not ours (npm's own bin included), it finishes the install, then
+reports that check as failed by name, with both paths and the exact step, and exits with an error. Without a record it
+accepts npm's own bin, as today.
 
 **`aify-wrapper-check`** fails, by name, when:
 - a stack command found on PATH is not ours, and so also when it is found only in a version manager's folder;
 - the Node copy is missing, or a recorded script is missing;
 - a command file or the paths file does not have its recorded hash.
 
+**Between steps 3 and 5 below, the paths file does not match the record.** `aify-wrapper-check` then fails with "run the
+install again". aify-comms' installer does not compare that hash, because the step it runs is the repair. Every folder
+the old record names still exists, so a reader of the old record finds working files.
+
 ## Writing
 
-1. Copy Node with its npm, then run the copy once with `--version`. If that fails, stop with its message.
-2. Install the packages with the copy, into `packages/`.
+1. Copy Node with its npm, then run the copy once with `--version`. If that fails, stop with its message. An install that
+   already runs from the recorded copy copies nothing.
+2. Install the packages with the copy, into a new `packages/<UTC time>/`. When no package changes, keep the recorded folder.
 3. Write `aify-commands.paths` to a temporary name, then rename it.
 4. Write the command files that are missing.
 5. Write `stack.json` to a temporary name, then rename it.
+6. Render again each launcher that names an older folder under `packages/`.
 
-Stopped before step 3, the old commands work as before. Stopped after it, running the install again completes it. A
-paths file with the content this run would write counts as ours, although the record does not name it yet.
+**Nothing is installed over files in use.** A running aify-env and a running agent's hooks keep the folders they started
+with. On Windows a loaded native module cannot be replaced, so installing over it could stop halfway.
+
+**Launchers and hooks** name aify-wrapper's scripts by their folder, not through the paths file. A session's hooks come from
+its launcher, so they change at the next launch. aify-comms renders its launchers and its Codex hook from the copy of
+aify-wrapper in its own bridge folder, which this install does not write.
+
+Stopped before step 3, the old commands work as before. Stopped after it, running the install again completes it. So
+two things count as ours although no record names them yet: a command file with exactly the bytes the install writes, and
+a paths file whose `node` is a copy under `<root>/node/`.
 
 **A file of the same name that is not ours** stops the install before step 1. It lists every such file. With
 `--take-over-commands` it moves each one to `backup/` in step 4, just before its new file is written, and prints where.
-So a copy or a package install that fails leaves the old commands in place. It never touches a name that is not in the command
-list.
+So a copy or a package install that fails leaves the old commands in place. It never touches a name that is not in the
+command list.
 
-**The command folder is not on PATH:** the install finishes its files, reports that check as failed by name, prints the
+**The command folder is not on PATH, or PATH finds another file first:** the install finishes its files, reports that check as failed by name, prints the
 exact step for this system, and exits with an error. It never changes PATH itself.
 
-**A new Node version** gets its own folder. Then step 3 moves the commands to it, and running programs keep the old one.
-Nothing deletes a copy. `aify-env doctor` lists the copies that the record does not name, with their size.
+**Nothing deletes an old folder.** `aify-env doctor` lists each folder under `node/` and `packages/` that neither the record
+nor an installed launcher names, with its size, and says that a program started earlier may still use it.
 
 ## First start
 
