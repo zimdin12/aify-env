@@ -98,6 +98,7 @@ test('applying a remote definition edit changes the roster even before a snapsho
   const plugin = createCommsPlugin({ endpoint, machineId, advertisement: () => advertisement,
     setTimeoutImpl: (fn, ms) => { timers.push({ fn, ms }); }, clearTimeoutImpl: () => {},
     definitions: {
+      onMoved: () => () => {},
       async applyRequest(request) { assert.equal(request, row); applied++; return { status: 'done' }; },
       async snapshot() { return { complete: true, storeId: 'store', revision: 2, entries: [] }; },
     }, api: {

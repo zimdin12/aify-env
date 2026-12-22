@@ -13,7 +13,8 @@ import { pluginProblem } from "../lib/service-plugins.mjs";
 const stubContext = {
   version: "test", machineId: "win32:conformance", servedElsewhere: async () => false, windows: true,
   advertisement: async () => ({}), cwdRoots: async () => [], watchRoots: async () => ({ roots: [], problems: [] }),
-  definitions: { list: async () => ({ definitions: [] }), snapshot: async () => ({ complete: false, incomplete: {} }) },
+  definitions: { list: async () => ({ definitions: [] }), snapshot: async () => ({ complete: false, incomplete: {} }),
+    onMoved: () => () => {} },
   installedHarnesses: async () => new Set(),
   setTimeoutImpl: () => 1, clearTimeoutImpl: () => {},
 };

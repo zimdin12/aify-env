@@ -48,7 +48,7 @@ async function fixture(t, mode) {
     },
   });
   const plugin = createCommsPlugin({ api, machineId: 'machine-1', advertisement: () => ({ kind: 'test', hostname: 'fixture' }),
-    definitions: { snapshot: async () => ({ complete: true, revision: 1, entries: [] }) },
+    definitions: { snapshot: async () => ({ complete: true, revision: 1, entries: [] }), onMoved: () => () => {} },
     agents: { lifecycle: { execute() { throw new Error('an idle fake server handed out a lifecycle request'); } } },
     setTimeoutImpl(fn, delay) { const token = {}; timers.set(token, { fn, at: now + delay }); return token; },
     clearTimeoutImpl(token) { timers.delete(token); },

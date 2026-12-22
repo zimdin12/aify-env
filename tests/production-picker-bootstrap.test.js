@@ -30,7 +30,8 @@ async function picker(t, facts, identity = hostIdentityFacts, context = {}) {
     stop: () => assert.fail('listing must not stop a process') };
   const reports = [], f = new BootFixture();
   // A memory-only empty store supplies boot's warning read when this picker case needs no definitions.
-  const emptyStore = { list: async () => ({ definitions: [] }), snapshot: async () => ({ complete: false, incomplete: {} }) };
+  const emptyStore = { list: async () => ({ definitions: [] }), snapshot: async () => ({ complete: false, incomplete: {} }),
+    onMoved: () => () => {} };
   f.options.runner = runner; f.options.plugins = registry;
   f.options.definitions = context.definitionStore ?? emptyStore;
   f.options.env = facts.env; f.options.windows = facts.platform === 'win32';
@@ -60,6 +61,7 @@ async function picker(t, facts, identity = hostIdentityFacts, context = {}) {
 
 const definesLocalAndRemote = () => ({
   definitionStore: {
+    onMoved: () => () => {},
     async list() { return { storeId: 's1', definitions: ['local', 'remote'].map(id => ({ id, problems: [], agent: { id, mode: 'managed' } })) }; },
     async snapshot() { return { complete: false, incomplete: {} }; },
   },
@@ -106,6 +108,7 @@ test("THE DAEMON'S DEFINITION STORE AND INSTALLED HARNESSES reach the plugin it 
   let phase = 'boot';
   const seen = { boot: 0, picker: 0, installed: null };
   const definitionStore = {
+    onMoved: () => () => {},
     async list() { seen[phase]++; return { storeId: 's1', definitions: [] }; },
     async snapshot({ installed }) { seen.installed = [...installed].sort(); return { complete: false, incomplete: {} }; },
   };

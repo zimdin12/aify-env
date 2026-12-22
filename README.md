@@ -275,10 +275,12 @@ definition's model through the existing store. They never switch a running agent
   as defaults; a flag or the environment still wins. A missing file is the old behaviour; an invalid
   one, or one defining another harness, refuses the launch (exit 78). A managed start reads no file:
   aify-env hands the launch what it already checked.
-- **Services get a copy, not ownership.** aify-env publishes definitions at startup and after applying
-  a change. Edits and lifecycle requests from aify-comms reach the host through separate claims held
-  open until work arrives. Older services can still answer immediately. A service older than definitions
-  answers 404, which the doctor reports as "does not accept definitions".
+- **Services get a copy, not ownership.** aify-env publishes definitions at startup, as soon as one
+  changes, and again about once a minute. A change made by another process, such as `aify-env agents set`,
+  goes out when aify-env next reads its definitions. Edits and lifecycle requests from aify-comms reach
+  the host through separate claims held open until work arrives. Older services can still answer
+  immediately. A service older than definitions answers 404, which the doctor reports as "does not
+  accept definitions".
 - **Nothing moves until you say so.** An agent with no definition works as before. `agents import`
   without `--write` only prints its plan.
 

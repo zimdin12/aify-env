@@ -561,7 +561,7 @@ test("BEFORE START THE CAPABILITY SAYS THE PLUGIN IS NOT RUNNING, rather than th
 
 /** A definition store that defines these agents as managed: since D8 only a defined agent is offered. */
 function definesAgents(...ids) {
-  return { list: async () => ({ storeId: "s1", unreadable: [], definitions: ids.map((id) => ({ id, problems: [],
+  return { onMoved: () => () => {}, list: async () => ({ storeId: "s1", unreadable: [], definitions: ids.map((id) => ({ id, problems: [],
     agent: { id, name: id, role: "coder", harness: "claude", mode: "managed" } })) }) };
 }
 
