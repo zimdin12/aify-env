@@ -1,7 +1,8 @@
 # Owned process termination v1
 
 The host owns process-ending mechanisms. A plugin owns its stop/timeout decision, not another killer.
-Released imports use `aify-env/plugin-ports`; the in-tree adapter imports the same `lib/plugins/ports.mjs` barrel.
+Released imports use `aify-env/plugin-ports`; the in-tree
+aify-dashboard plugin is handed the same functions ([PLUGIN-INTERFACE.md](PLUGIN-INTERFACE.md)).
 
 ## Owned POSIX groups
 

@@ -13,7 +13,8 @@ import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { ProcessEffectTripwire } from './fixtures/no-process-effects.mjs';
 new ProcessEffectTripwire();
 
-import { ActivityOperationLock } from "../lib/plugins/aify-dashboard/activity-operation-lock.mjs";
+import "./_dashboard-host-functions.mjs";
+import { withOperationLock } from "../lib/plugins/aify-dashboard/host-functions.mjs";
 import { activityDeclared } from "../lib/plugins/aify-dashboard/activity-protocol.mjs";
 import { LIMITS, ageReason, continuousClock, fileIdentity, validClock, validPolicy, validWitness } from "../lib/plugins/aify-dashboard/activity-raw.mjs";
 import { ActivityRetirement } from "../lib/plugins/aify-dashboard/activity-retirement.mjs";
@@ -91,12 +92,11 @@ test("regularFile and readSegment: a regular file's stat, absence as null, and e
   assert.throws(() => readSegment(file, stat), /segment-race/, "another file under the same name was read as the stat'd one");
 });
 
-test("ActivityOperationLock: a second holder is refused as busy, never waits, and the rendezvous file is never removed", (t) => {
+test("withOperationLock: a second holder is refused as busy, never waits, and the rendezvous file is never removed", (t) => {
   const file = path.join(scratch(t), "lock");
-  const lock = new ActivityOperationLock(file);
-  assert.equal(lock.run(() => "done"), "done");
-  assert.throws(() => lock.run(() => new ActivityOperationLock(file).run(() => "inside")), /state-busy/);
-  assert.equal(lock.run(() => "again"), "again", "CONTROL: once released it is taken again");
+  assert.equal(withOperationLock(file, () => "done"), "done");
+  assert.throws(() => withOperationLock(file, () => withOperationLock(file, () => "inside")), /state-busy/);
+  assert.equal(withOperationLock(file, () => "again"), "again", "CONTROL: once released it is taken again");
   assert.ok(fs.existsSync(file), "the lock file was removed");
 });
 
