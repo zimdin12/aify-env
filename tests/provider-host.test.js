@@ -112,6 +112,51 @@ test('an empty slot waits for the prior worker close before its replacement star
   assert.equal(s.starts, 2, 'the replacement starts after the close settles');
 });
 
+test('an empty queue ends the worker: questions in a row share one, and the next one gets a new one', async t => {
+  const s = scene(); t.after(() => s.runner.close());
+  await s.runner.pass(); await s.runner.pass(); await s.runner.pass();
+  assert.equal(s.starts, 1, 'three questions, one worker');
+  const first = s.worker; s.projects = [];
+  await s.runner.pass();
+  assert.equal(await Promise.race([first.done.then(() => 'ended'), new Promise(resolve => setTimeout(resolve, 2000, 'still there'))]), 'ended');
+  assert.deepEqual(s.runner.state(), { runs: 3, stopped: [], problems: [] }, 'an end nobody asked for is no fault');
+  await s.runner.pass(); assert.equal(s.starts, 1, 'an idle host starts none');
+  s.projects = [{ projectId: 'p2', queued: 1 }];
+  await s.runner.pass();
+  assert.equal(s.starts, 2); assert.equal(s.posts.length, 4); assert.ok(s.posts.every(([, , answer]) => answer.ok));
+});
+test('a question asked while the idle worker ends is claimed after the end, and answered by a new worker', async t => {
+  const s = scene(); t.after(() => s.runner.close()); await s.runner.pass();
+  let release; const held = new Promise(resolve => { release = resolve; }), events = [];
+  const close = s.worker.close.bind(s.worker); s.worker.close = async () => { events.push('ending'); await held; await close(); events.push('ended'); };
+  const claim = s.api.claimProvider; s.api.claimProvider = (...args) => { events.push('claim'); return claim(...args); };
+  s.projects = [];
+  let over = false;
+  const idle = s.runner.pass().finally(() => { over = true; }); while (!events.length && !over) await new Promise(setImmediate);
+  s.projects = [{ projectId: 'p1', queued: 1 }]; // asked now, while the worker is ending
+  const next = idle.then(() => s.runner.pass()); release(); await next;
+  assert.deepEqual(events, ['ending', 'ended', 'claim']);
+  assert.equal(s.starts, 2); assert.equal(s.posts.length, 2); assert.equal(s.posts.at(-1)[2].ok, true);
+});
+// A real worker that ignores the end of its input, so it is ended by force, with the server it started.
+test('no worker and no language server is left after an empty queue', { skip: !['win32', 'linux'].includes(process.platform) }, async t => {
+  const s = scene(); t.after(() => s.runner.close());
+  const script = fileURLToPath(new URL('./test-data/provider-worker-with-a-server.mjs', import.meta.url));
+  const answers = [], alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
+  s.api.postProviderResult = async (...args) => { answers.push(args[2]); return { stored: true }; };
+  const runner = new ProviderRunner({ api: s.api, endpoint: 'http://fixture.invalid', hostKey: 'h', credential: async () => 'key',
+    config: () => ({ config: { providerCheckout: process.cwd() } }), watchRoots: async () => ({ roots: s.roots }), now: () => s.now,
+    folders: () => [{ projectId: 'p1', path: 'C:/w', real: 'C:/w', platform: 'win32' }], exists: () => true, realpath: p => p,
+    run: options => runChild({ ...options, script, cwd: process.cwd() }) });
+  t.after(() => runner.close());
+  await runner.pass();
+  const { worker, server } = answers[0].value;
+  assert.ok(alive(worker) && alive(server), 'CONTROL: both run while questions come');
+  s.projects = []; await runner.pass();
+  for (let waited = 0; (alive(worker) || alive(server)) && waited < 3000; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual({ worker: alive(worker), server: alive(server), problems: runner.state().problems }, { worker: false, server: false, problems: [] });
+});
+
 test('exit2 latches the endpoint across projects; exit3 waits60s before recreation', async t => {
   const latched = scene([{ code: 2, error: '' }]); t.after(() => latched.runner.close()); await latched.runner.pass();
   latched.projects = [{ projectId: 'p2', queued: 1 }]; await latched.runner.pass(); assert.equal(latched.starts, 1);
