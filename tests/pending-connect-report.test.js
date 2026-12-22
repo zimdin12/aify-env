@@ -5,7 +5,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { connectRecorded } from '../lib/install-chain-host.mjs';
-import { InstallChain, parseChainArgs } from '../lib/install-chain.mjs';
+import { InstallChain } from '../lib/install-chain.mjs';
+import { parseChainArgs } from '../lib/install-chain-args.mjs';
 
 const pending = [{ name: 'fixture-mcp', reason: 'artifact release pending' },
   { name: 'other-mcp', reason: 'not ready\nchain: complete' }];

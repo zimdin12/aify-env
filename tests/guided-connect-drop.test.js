@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
-import { InstallChain, parseChainArgs } from '../lib/install-chain.mjs';
+import { InstallChain } from '../lib/install-chain.mjs';
+import { LEGACY_KEY_FIELD, parseChainArgs } from '../lib/install-chain-args.mjs';
 import { connectRecorded, envWithout, registryKeyEnv } from '../lib/install-chain-host.mjs';
 import { CredentialInstallFixture, PEER_REQUIRED, ROOT } from './fixtures/install-credentials.mjs';
 
@@ -18,6 +19,8 @@ const args = ['--connect', `${service}=http://comms.invalid`, '--connect', `${ot
 test('only an explicit drop for a connected service is admitted', () => {
   const valid = parseChainArgs([...args, '--drop', `${service}=keyEnv`]);
   assert.equal(valid.problem, '');
+  assert.equal(LEGACY_KEY_FIELD, 'keyEnv');
+  assert.deepEqual(valid.drops, [service]);
   for (const [extra, reason] of [
     [['--drop', 'elsewhere=keyEnv'], /not connected/],
     [['--drop', `${service}=keyEnv`, '--drop', `${service}=keyEnv`], /twice/],

@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { EXIT_PATH, InstallChain, parseChainArgs } from '../lib/install-chain.mjs';
+import { EXIT_PATH, InstallChain } from '../lib/install-chain.mjs';
+import { parseChainArgs } from '../lib/install-chain-args.mjs';
 import { pathProblem } from '../lib/stack-path.mjs';
 
 const windows = process.platform === 'win32';

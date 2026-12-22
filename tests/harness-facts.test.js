@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import * as schema from '../lib/agent-definition-schema.mjs';
 import { HARNESS_RUNTIME } from '../lib/agent-definition-requests.mjs';
-import { CLIENTS, parseChainArgs } from '../lib/install-chain.mjs';
+import { CLIENTS, parseChainArgs } from '../lib/install-chain-args.mjs';
 import { installedHarnesses, runtimeAvailability } from '../lib/advertise.mjs';
 import { parseLifetimeRecord } from '../lib/resident-lifetimes.mjs';
 import { collectHostChecks } from '../lib/host-checks.mjs';

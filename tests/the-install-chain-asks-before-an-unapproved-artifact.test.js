@@ -4,7 +4,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { EXIT_OK, EXIT_REFUSED, InstallChain, parseChainArgs } from "../lib/install-chain.mjs";
+import { EXIT_OK, EXIT_REFUSED, InstallChain } from "../lib/install-chain.mjs";
+import { parseChainArgs } from "../lib/install-chain-args.mjs";
 import { unapprovedArtifacts } from "../lib/install-chain-host.mjs";
 
 const plan = (...extra) => parseChainArgs(["--connect", "aify-comms=http://comms.test:8800", "--client", "claude",

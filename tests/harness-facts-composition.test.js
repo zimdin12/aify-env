@@ -37,6 +37,7 @@ for (const resident of [false, true]) {
     const schema = await copy.import('agent-definition-schema.mjs');
     const requests = await copy.import('agent-definition-requests.mjs');
     const chain = await copy.import('install-chain.mjs');
+    const options = await copy.import('install-chain-args.mjs');
     const lifetimes = await copy.import('resident-lifetimes.mjs');
     const screens = await copy.import('harness-screens/screen-rules.mjs');
     const { observeScreen } = await copy.import('harness-screens/screen-observer.mjs');
@@ -44,8 +45,8 @@ for (const resident of [false, true]) {
       workspace: '/fixture/work', model: '', effort: '', instructions: '', env: {}, herdrSpace: false } };
     assert.deepEqual(schema.definitionProblems(body, 'fixture'), []);
     assert.equal(requests.HARNESS_RUNTIME['fixture-extra'], 'fixture-runtime');
-    const parsed = chain.parseChainArgs(['--connect', 'aify-comms=http://example.invalid', '--client', 'fixture-extra', '--no-prompt']);
-    assert.equal(parsed.problem, ''); assert.ok(chain.CLIENTS.includes('fixture-extra')); assert.match(chain.USAGE, /fixture-extra/);
+    const parsed = options.parseChainArgs(['--connect', 'aify-comms=http://example.invalid', '--client', 'fixture-extra', '--no-prompt']);
+    assert.equal(parsed.problem, ''); assert.ok(options.CLIENTS.includes('fixture-extra')); assert.match(options.USAGE, /fixture-extra/);
     const rendered = [];
     const result = await new chain.InstallChain(parsed, { env: {}, say() {}, unapproved: async () => [],
       policyReadiness: () => ({ state: 'ready', command: null, reason: 'fixture policy' }),

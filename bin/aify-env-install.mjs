@@ -20,7 +20,8 @@ import { createHash } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import { ReadStream } from "node:tty";
 
-import { InstallChain, USAGE, parseChainArgs } from "../lib/install-chain.mjs";
+import { InstallChain } from "../lib/install-chain.mjs";
+import { USAGE, parseChainArgs } from "../lib/install-chain-args.mjs";
 import { SkillPlacer } from "../lib/install-skills.mjs";
 import { resolveSkillRoot, spawnRun } from "../lib/skill-roots.mjs";
 import { scriptBash } from "../lib/interpreter.mjs";

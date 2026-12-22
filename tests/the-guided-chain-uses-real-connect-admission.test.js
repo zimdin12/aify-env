@@ -5,7 +5,8 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
-import { InstallChain, installCommand, parseChainArgs } from '../lib/install-chain.mjs';
+import { InstallChain, installCommand } from '../lib/install-chain.mjs';
+import { parseChainArgs } from '../lib/install-chain-args.mjs';
 import { CredentialInstallFixture, KEY, PEER_REQUIRED, ROOT } from './fixtures/install-credentials.mjs';
 
 // Exercise the real credential and registry owners without exposing any daemon entry.

@@ -6,7 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { CHAIN_MARK, EXIT_OK, EXIT_REFUSED, InstallChain, LAUNCHER_SERVICE, USAGE, parseChainArgs } from "../lib/install-chain.mjs";
+import { CHAIN_MARK, EXIT_OK, EXIT_REFUSED, InstallChain, LAUNCHER_SERVICE } from "../lib/install-chain.mjs";
+import { USAGE, parseChainArgs } from "../lib/install-chain-args.mjs";
 import { approvedInstaller, connectRecorded, envWithout, gitCheckout, packageAssets, registryKeyEnv, registryPath, runMarked, wrapperModules } from "../lib/install-chain-host.mjs";
 
 const COMMS = "aify-comms=http://comms.test:8800";
