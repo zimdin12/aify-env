@@ -10,6 +10,7 @@ import { unapprovedArtifacts } from "../lib/install-chain-host.mjs";
 
 const plan = (...extra) => parseChainArgs(["--connect", "aify-comms=http://comms.test:8800", "--client", "claude",
   "--secret", "aify-comms.credentialRef=/k", ...extra]);
+const PREPARE = { file: "/usr/bin/node", args: ["/wrapper/channel-install.mjs", "prepare-policy", "--path", "/etc/policy.json"], elevate: true };
 const BRIDGE = { id: "comms-bridge", source: "zimdin12/aify-comms@cab3ab20", digest: "D1" };
 
 function host({ unapproved = [BRIDGE], answer = "y" } = {}) {
@@ -80,14 +81,65 @@ test("with no terminal, an unknown artifact refuses before connect and prints th
   assert.equal(given.io.said.join("\n").split("\n").filter(line => line.startsWith("'aify-env' 'install'")).length, 1);
 });
 
+const SKILLS = { id: "comms-skills", source: "zimdin12/aify-comms@cab3ab20", digest: "D2" };
+
+test("nobody to ask: one refusal names every artifact of every service and the missing policy, with the commands in order", async () => {
+  const other = parseChainArgs(["--connect", "aify-comms=http://comms.test:8800", "--connect", "other=http://other.test", "--client", "claude", "--no-prompt"]);
+  for (const [answer, chosen] of [[undefined, other], [null, parseChainArgs(other.argv.filter((word) => word !== "--no-prompt"))]]) {
+    const given = host({ answer });
+    given.io.unapproved = async (name, url, approve) => (name === "other" ? [SKILLS] : [BRIDGE, SKILLS]).filter((u) => !approve.includes(u.digest));
+    given.io.policyReadiness = () => ({ state: "needs-action", command: PREPARE, reason: "absent policy" });
+    const { exit, report } = await new InstallChain(chosen, given.io).run();
+    assert.equal(exit, EXIT_REFUSED);
+    assert.equal(given.asked.length, answer === null ? 1 : 0, "without a terminal it tries to ask once");
+    assert.equal(report.problems.length, 1);
+    const lines = report.problems[0].split("\n");
+    assert.deepEqual(lines.slice(0, -1), [
+      "aify-comms: comms-bridge from zimdin12/aify-comms@cab3ab20 is not approved (tuple D1)",
+      "aify-comms: comms-skills from zimdin12/aify-comms@cab3ab20 is not approved (tuple D2)",
+      "other: comms-skills from zimdin12/aify-comms@cab3ab20 is not approved (tuple D2)",
+      "policy: absent policy", "first run:", "'sudo' '/usr/bin/node' '/wrapper/channel-install.mjs' 'prepare-policy' '--path' '/etc/policy.json'",
+      "then, to approve what is listed above and install, run:"]);
+    assert.match(lines.at(-1), /^'aify-env' 'install' .*'--approve' 'D1' '--approve' 'D2'$/);
+    // The printed command, taken as typed, gets past the approvals.
+    const again = parseChainArgs([...lines.at(-1).matchAll(/'([^']*)'/g)].map((word) => word[1]).slice(2));
+    assert.deepEqual(again.approve, ["D1", "D2"]);
+  }
+});
+
+test("a policy that refuses the channel is named beside the approvals, without a command for it", async () => {
+  const given = host();
+  given.io.policyReadiness = () => ({ state: "refused", command: null, reason: "an admin policy refuses it" });
+  const { report } = await new InstallChain(plan("--no-prompt"), given.io).run();
+  assert.match(report.problems[0], /\npolicy: an admin policy refuses it\nto approve what is listed above/);
+  assert.doesNotMatch(report.problems[0], /first run/);
+});
+
+test("root prepares the policy without a question, only after the approvals, and one line names the file", async () => {
+  for (const noPrompt of [[], ["--no-prompt"]]) {
+    for (const unapproved of [[], [BRIDGE]]) {
+      const given = host({ unapproved, answer: null });
+      given.io.root = true;
+      let prepared = 0;
+      given.io.policyReadiness = () => (prepared ? { state: "ready" } : { state: "needs-action", command: { ...PREPARE, elevate: false }, reason: "absent" });
+      given.io.preparePolicy = async () => { prepared++; return 0; };
+      const { exit, report } = await new InstallChain(plan(...noPrompt), given.io).run();
+      assert.equal(exit, unapproved.length ? EXIT_REFUSED : EXIT_OK);
+      assert.equal(prepared, unapproved.length ? 0 : 1, "nothing is written by a run that is refused");
+      assert.equal(given.asked.some((question) => /policy/.test(question)), false);
+      assert.equal(given.io.said.filter((line) => /root/.test(line)).length, prepared);
+      if (prepared) assert.ok(given.io.said.includes("running as root: wrote Claude's channel policy, /etc/policy.json"));
+      else assert.doesNotMatch(report.problems[0], /policy|first run/);
+    }
+  }
+});
+
 test("CONTROL: an already approved artifact is not asked about", async () => {
   const given = host({ unapproved: [] });
   const { exit } = await new InstallChain(plan(), given.io).run();
   assert.equal(exit, EXIT_OK);
   assert.equal(given.asked.length, 0);
 });
-
-const PREPARE = { file: "/usr/bin/node", args: ["/wrapper/channel-install.mjs", "prepare-policy", "--path", "/etc/policy.json"], elevate: true };
 
 for (const answer of [null, "n", "yes"]) {
   test(`policy-only preparation requires consent and a fresh owner read, answer ${answer}`, async () => {
