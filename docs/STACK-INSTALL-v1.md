@@ -19,7 +19,7 @@ its own. The command folder is `~/.local/bin`.
 | `<commands>/<name>`, `<commands>/<name>.cmd` | One command, for sh and for cmd (Windows only). Their bytes never change. |
 | `<commands>/aify-commands.paths` | Where the commands find Node and their scripts. An update replaces only this file. |
 
-An install puts in place the aify-env it runs from. It packs it and installs the archive, because npm only links a folder.
+An install puts in place the aify-env it runs from. It packs it and installs the archive, because npm only links a folder. npm then installs its dependencies as for any package.
 Nothing it writes names the folder it ran from, so that folder may be deleted once the install has ended.
 
 A developer can name a checkout in place instead: `--link` for the aify-env checkout the install runs in, and
@@ -67,12 +67,17 @@ while it runs goes on in the middle of the new text.
 ```
 
 - UTF-8 without a byte order mark. Every key above is required, and no other key is allowed.
-- `type` is `node` or `bash`.
+- A command name has only lowercase letters, digits and hyphens. `type` is `node` or `bash`.
+- Every path is absolute for its system, and a hash is 64 lowercase hex digits.
 - `files` maps each file name in `commandsDir` to its SHA-256. `.cmd` files are there on Windows only.
 - `npmPrefix` is the `packages/<UTC time>/` folder in use, or null when both packages are linked checkouts.
 - `paths.sha256` is the hash of `aify-commands.paths`.
 - The install step, `aify-env-install.mjs`, is in the same folder as the `script` of `aify-env`. The `package.json` with
   its version is one folder above that.
+
+Good and bad records are in [stack-install-v1-examples.json](stack-install-v1-examples.json). Each has
+the file's `text`, the `platform` (`win32` or `posix`) and the right `verdict` (`read` or `refused`). Every repository that
+reads the record tests its reader against that file.
 
 ## Reading
 
@@ -90,6 +95,14 @@ while it runs goes on in the middle of the new text.
 | A linked checkout that is too old | nothing: it stops and names the checkout to update |
 | No record, and PATH finds a checkout that `npm link` put there | nothing: it stops and says to run that checkout's own `./install.sh` |
 
+- The temporary copy runs with the recorded `node.path` and its npm. Only when there is no working recorded copy does the
+  Node on PATH run it. So `nvm use` never moves the stack to another Node. To move it on purpose, run aify-env's own
+  `./install.sh` with that Node active.
+- "Too old" is judged by what that aify-env can do and by the minimum version aify-comms states, never by comparing commits.
+- `aify-env-install.mjs --supports-stack-install-v1` exits 0 when it installs in this format. aify-comms asks before it runs
+  a temporary copy, and stops when the answer is anything else.
+- `npm link` is seen only while the Node version that holds the link is active. After `nvm use`, aify-comms cannot see it
+  and installs a copy.
 - It passes `--take-over-commands` on when the user gives it. Otherwise the user could not get past a file that is not ours.
 - When PATH then finds no `aify-env`, or first one in another folder, it reports that check as failed by name, with both
   paths and the exact step, and exits with an error. For an older one that npm installed, the step is
