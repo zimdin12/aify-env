@@ -65,6 +65,7 @@ export async function fixture(t, { records = 2, policy = {}, filePath = i => `fi
   const requests = [], bodies = [];
   let respond = body => ({ status: 200, body: ack(body) });
   let capability = { path: '/api/v1/file-activity' };
+  let watchList = { hostKey: 'fixture', projects: [] };
   const key = randomUUID(), secretsKey = randomUUID();
   const server = http.createServer(async (request, response) => {
     let text = ''; for await (const chunk of request) text += chunk;
@@ -73,7 +74,7 @@ export async function fixture(t, { records = 2, policy = {}, filePath = i => `fi
     let result;
     if (request.url === '/.well-known/aify-service') result = { status: 200, body: { fixed: { fileActivity: capability } } };
     else if (request.url === '/api/v1/file-activity') { bodies.push(body); result = await respond(body, request); }
-    else if (request.url.includes('/watch-list')) result = { status: 200, body: { hostKey: 'fixture', projects: [] } };
+    else if (request.url.includes('/watch-list')) result = { status: 200, body: watchList };
     else result = { status: 404, body: { error: 'fixture unexpected route' } };
     if (result?.stream) { response.writeHead(200, { 'content-type': 'application/json' }); response.write('{'); result.stream(response); return; }
     if (result?.destroy) { request.socket.destroy(); return; }
@@ -114,7 +115,7 @@ export async function fixture(t, { records = 2, policy = {}, filePath = i => `fi
     fs.rmSync(root, { recursive: true, force: true });
   });
   return { root, leases, directory, config, save, home, events, open, producer, raw, checkpoint, requests, bodies, key, secretsKey, endpoint, plugin, host, pass,
-    respond: fn => { respond = fn; }, capability: value => { capability = value; } };
+    respond: fn => { respond = fn; }, capability: value => { capability = value; }, watchList: value => { watchList = value; } };
 }
 export function ack(body) {
   return { version: 1, batchId: body.batchId,
