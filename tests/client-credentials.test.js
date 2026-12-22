@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { promisify } from 'node:util';
 import { credentialRefProblem, decodeCredential, readStoredCredentialSync, resolveServiceKey,
   resolveServiceKeySync, sameServiceEndpoint } from 'aify-env/client/credentials';
 import { machineIdFor } from 'aify-env/client/machine-id';
 import { machineIdFor as legacyMachineId } from '../lib/advertise.mjs';
 import { hostIsWsl } from 'aify-env/host-wsl';
 import { credentialRoot, readCredentialFileSync, writeCredentialFile } from '../lib/credential-fs.mjs';
-import { inspectCredentialFile, inspectCredentialFileSync } from '../lib/credential-inspection.mjs';
+import { AclUnread, aclEntries, inspectCredentialFile, inspectCredentialFileSync } from '../lib/credential-inspection.mjs';
 import { selectEnvironmentCredential } from '../lib/credential-store.mjs';
 
 const base = 'https://service.invalid/prefix';
@@ -109,8 +111,38 @@ test('a successful ACL observation opens only the checked file; failed stdout gr
     let asked = 0;
     const failed = await inspect({ ...common, run: () => { asked++; throw Object.assign(Error('ACL query failed'), { stdout }); } });
     assert.equal(asked, 1);
-    noKey(failed, 'CREDENTIAL_INSECURE');
-    assert.match(failed.detail, /no access-control entries/);
+    noKey(failed, 'CREDENTIAL_UNREADABLE');
+    const everyone = `${target} Everyone:(R)`;
+    noKey(await inspect({ ...common, run: () => (inspect === inspectCredentialFile ? { stdout: everyone } : everyone) }), 'CREDENTIAL_INSECURE');
+  }
+});
+
+test('permissions that could not be read are never called insecure, and the reason says what happened to icacls', async t => {
+  const home = privateHome(t), root = path.join(home, 'store'), target = path.join(home, 'fixture.key');
+  fs.writeFileSync(target, `${key}\n`, { mode: 0o600 });
+  assert.throws(() => aclEntries(`${target}\nSuccessfully processed 1 files`, target), AclUnread);
+  assert.equal(aclEntries(`${target} fixture-owner:(F)`, target).length, 1);
+  // Real programs, so the errors are the ones Node really throws.
+  const program = code => [process.execPath, ['-e', code]];
+  const cases = [
+    [program('setTimeout(() => {}, 60_000)'), { timeout: 300 }, 'icacls did not finish in time'],
+    [[path.join(home, 'no-such-program'), []], {}, 'icacls could not be started (ENOENT)'],
+    [program('process.exit(5)'), {}, 'icacls exited with code 5'],
+    [program(''), {}, 'icacls listed no entries'],
+  ];
+  for (const [[file, args], limit, reason] of cases) {
+    const options = { ...limit, stdio: ['ignore', 'pipe', 'pipe'] };
+    const runs = [[inspectCredentialFile, () => promisify(execFile)(file, args, options)], [inspectCredentialFileSync, () => execFileSync(file, args, options)]];
+    for (const [inspect, run] of runs) {
+      const answer = await inspect({ target, platform: 'win32', owner: 'fixture-owner', run });
+      noKey(answer, 'CREDENTIAL_UNREADABLE');
+      assert.equal(answer.detail, `has permissions that could not be read: ${reason}`);
+    }
+    // A write asks about the folder first: the grant works, reading it back does not.
+    const write = await writeCredentialFile({ root, ref: 'a.key', value: key, platform: 'win32', owner: 'fixture-owner',
+      run: async (command, given) => (given.length > 1 ? { stdout: '' } : promisify(execFile)(file, args, options)) });
+    assert.deepEqual([write.ok, write.state, write.detail], [false, 'CREDENTIAL_UNREADABLE', `the credential root has permissions that could not be read: ${reason}`]);
+    assert.deepEqual(fs.readdirSync(root), []);
   }
 });
 

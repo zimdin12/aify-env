@@ -86,7 +86,7 @@ test("the default clock is monotonic: a wall clock jumping ahead does not expire
 test("a failed read is not kept: empty, or a reader that throws, is asked again next time", async () => {
   const { cache, calls } = counted(["", new Error("icacls went away"), "ACL"]);
   assert.equal(await cache.read("k", stats()), "");
-  assert.equal(await cache.read("k", stats()), "", "a throwing reader answers empty, which refuses the key");
+  await assert.rejects(cache.read("k", stats()), /icacls went away/, "the caller refuses the key, and can say why");
   assert.equal(await cache.read("k", stats()), "ACL");
   assert.equal(calls(), 3);
 });
