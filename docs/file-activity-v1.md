@@ -23,7 +23,7 @@ The maintained plugin configuration reader supplies `plugins["aify-dashboard"].a
 }
 ```
 
-An absent activity section uses the canonical installed `aify-wrapper` package, resolved through the existing global npm root and its real path. The wrapper's existing `leaseDirectory()` owns the lease home, including `AIFY_AGENT_LEASE_DIR`; the result must be absolute. This default source is resolved once per shipper. There is no home scan, CWD guess, record-carried descriptor or per-launch-home discovery. An unresolved installation reports unknown coverage.
+An absent activity section uses the installed `aify-wrapper` package, by its real path: the one the [stack's record](STACK-INSTALL-v1.md) names, or the one under npm's global folder when there is no record. The wrapper's existing `leaseDirectory()` owns the lease home, including `AIFY_AGENT_LEASE_DIR`; the result must be absolute. This default source is resolved once per shipper. There is no home scan, CWD guess, record-carried descriptor or per-launch-home discovery. An unresolved installation reports unknown coverage.
 
 An explicit override still requires boolean `enabled: true` and both absolute paths. `wrapperCheckout` is an execution grant: the plugin imports JavaScript from that trusted checkout. Do not grant an untrusted checkout. `enabled: false` stops the consumer. Malformed or unreadable configuration is not absence and cannot select the default source.
 

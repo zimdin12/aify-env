@@ -78,9 +78,9 @@ test("THE PLUGIN TAKES ALL OF THEM OR NONE, and does not start on a host that ha
   const other = { ...HOST_FUNCTIONS, withinWatchRoots: () => true };
   const less = { ...other, verifyLifetime: undefined, resolveExecutable: undefined };
   assert.equal(received.receive(less), "aify-env did not hand over: resolveExecutable, verifyLifetime");
-  assert.equal(received.receive({ ...other, interface: 2 }), "this plugin needs aify-env's plugin interface 1");
+  assert.equal(received.receive({ ...other, interface: PLUGIN_INTERFACE + 1 }), `this plugin needs aify-env's plugin interface ${PLUGIN_INTERFACE}`);
   assert.equal(received.withinWatchRoots, HOST_FUNCTIONS.withinWatchRoots, "a refused hand-over changed a function");
-  for (const [hostFunctions, reason] of [[less, /did not hand over: resolveExecutable, verifyLifetime/], [{ ...HOST_FUNCTIONS, interface: 2 }, /plugin interface 1/], [null, /plugin interface 1/]]) {
+  for (const [hostFunctions, reason] of [[less, /did not hand over: resolveExecutable, verifyLifetime/], [{ ...HOST_FUNCTIONS, interface: PLUGIN_INTERFACE + 1 }, /needs aify-env's plugin interface/], [null, /needs aify-env's plugin interface/]]) {
     let asked = 0;
     const plugin = createDashboardPlugin({ ...SERVICE, service: SERVICE, hostFunctions }, { fetch: async () => { asked += 1; throw new Error("no network in this test"); } });
     await assert.rejects(plugin.start({ credential: async () => "" }), reason);

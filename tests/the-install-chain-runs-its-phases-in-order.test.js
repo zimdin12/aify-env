@@ -134,15 +134,15 @@ test("a wrapper module is usable only with the functions and catalogue the chain
   assert.match(oldRecord.problem ?? "", /record omits pending entries/, "an installed old producer must not silently hide pending entries");
   const noFile = await wrapperModules(fakeWrapper({ skipFile: "package-install.mjs" }));
   assert.match(noFile.problem, /lacks lib\/package-install\.mjs/);
-  assert.match(noFile.problem, /npm install -g .*aify-wrapper.*git pull/s);
+  assert.match(noFile.problem, /run aify-env's install again, or git pull/);
   for (const missing of ["validateSpec", "binFiles", "fetchSpec", "channelPolicyReadiness"]) {
     const noExport = await wrapperModules(fakeWrapper({ skipExport: missing }));
     assert.match(noExport.problem ?? "", new RegExp(`does not export ${missing}`), `a wrapper without ${missing} passed`);
-    assert.match(noExport.problem, /npm install -g .*aify-wrapper.*git pull/s);
+    assert.match(noExport.problem, /run aify-env's install again, or git pull/);
   }
   const noRecord = await wrapperModules(fakeWrapper({ reportFile: false }));
   assert.match(noRecord.problem ?? "", /connect does not accept --report-file/, "a wrapper whose connect cannot write its record passed");
-  assert.match(noRecord.problem, /npm install -g .*aify-wrapper.*git pull/s);
+  assert.match(noRecord.problem, /run aify-env's install again, or git pull/);
   const badCatalogue = await wrapperModules(fakeWrapper({ catalogue: { approved: "d1" } }));
   assert.match(badCatalogue.problem ?? "", /artifact-catalogue\.json holds no approved list/);
 });

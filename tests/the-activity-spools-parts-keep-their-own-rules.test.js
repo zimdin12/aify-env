@@ -165,7 +165,7 @@ test('wrapperActivity refuses a relative installed npm root without guessing CWD
   };
   syncBuiltinESMExports();
   try {
-    await assert.rejects(wrapperActivity({}), /^Error: wrapper-checkout$/);
+    await assert.rejects(wrapperActivity({}), /npm did not say where its global packages are/);
     assert.equal(asked, 1, 'the installed-path owner was actually queried');
   } finally { cp.spawnSync = original; syncBuiltinESMExports(); }
 });

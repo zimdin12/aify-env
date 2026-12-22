@@ -77,6 +77,8 @@ fs.mkdirSync(home);
 // at; a test that needs a registry names its own.
 const env = { ...inherited, HOME: home, USERPROFILE: home, TMPDIR: root, TEMP: root, TMP: root, AIFY_HOST_SECRET_FILE: path.join(root, 'host-secret'),
   AIFY_SERVICE_REGISTRY: path.join(root, 'no-such-services.json') };
+// NOR THE STACK'S RECORD of this computer (lib/stack-record.mjs), which is kept under these two and not under HOME.
+Object.assign(env, { LOCALAPPDATA: path.join(home, 'AppData', 'Local'), XDG_DATA_HOME: path.join(home, '.local', 'share') });
 
 // FILES NAMED ON THE COMMAND LINE run alone, under the same root (`npm test -- tests/x.test.js`). A targeted run
 // started as `node --test tests/x.test.js` gets none of the above: on 2026-10-20 this host's Temp held about 2,200

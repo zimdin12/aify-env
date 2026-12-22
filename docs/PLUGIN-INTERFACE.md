@@ -1,4 +1,4 @@
-# Plugin interface 1
+# Plugin interface 2
 
 For the author of a service plugin. A plugin uses aify-env's core only through what it is handed, and imports none of
 its files, so it can live in its service's own repository. The loader for such plugins is not built yet
@@ -7,7 +7,7 @@ aify-dashboard plugin keeps this rule.
 
 ## The number
 
-A plugin sets `interface: 1` on the object its factory returns. aify-env refuses a plugin asking for another number, by
+A plugin sets `interface: 2` on the object its factory returns. aify-env refuses a plugin asking for another number, by
 name, and does not start it. The plugins beside it run normally.
 
 The number covers the functions below and the shapes in `lib/plugins/ports.mjs`. Adding a function keeps the number.
@@ -22,7 +22,7 @@ The factory gets them as `hostFunctions`, with the number as `hostFunctions.inte
 |---|---|
 | `withinWatchRoots`, `watchRootsFrom` | Judge a path against the folders the operator granted, and read such a grant |
 | `resolveExecutable` | Finds a program on `PATH` |
-| `globalNpmRoot` | npm's global package folder |
+| `installedWrapperRoot` | The folder of the installed aify-wrapper: from the [stack's record](STACK-INSTALL-v1.md), or under npm's global folder when there is no record. Throws when it cannot say |
 | `linuxStartTokenFrom`, `sameLinuxStartToken`, `validLinuxPidScope` | Check a Linux process's birth evidence |
 | `verifyLifetime` | Whether a recorded process is still the same one |
 | `withOperationLock(file, action)` | Takes a lock on `file`, runs the synchronous `action`, releases the lock and returns the action's answer. It never waits: when another holder has the lock it throws `state-busy` |
