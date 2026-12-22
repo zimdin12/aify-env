@@ -60,10 +60,6 @@ async function runChain(plan) {
   const io = {
     env,
     say,
-    ask: async (question) => {
-      const rl = createInterface({ input: process.stdin, output: process.stdout });
-      try { return await rl.question(question); } finally { rl.close(); }
-    },
     askTerminal: (question) => askTerminal(question, { windows }),
     unapproved: (name, url, approve) => unapprovedArtifacts(name, url, { ...wrapper, approve }),
     windows,

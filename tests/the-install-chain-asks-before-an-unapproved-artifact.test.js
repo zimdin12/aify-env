@@ -19,7 +19,6 @@ function host({ unapproved = [BRIDGE], answer = "y" } = {}) {
   const io = {
     env: {}, said: [],
     say(line) { this.said.push(line); },
-    ask: async () => "",
     askTerminal: async (question) => { asked.push(question); return answer; },
     unapproved: async (name, url, approve) => { calls.push(["unapproved", name, [...approve]]); return unapproved.filter((u) => !approve.includes(u.digest)); },
     policyReadiness: () => ({ state: "ready", command: null, reason: "fixture ready" }),
