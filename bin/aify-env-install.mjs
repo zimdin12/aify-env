@@ -17,9 +17,8 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
-import { createInterface } from "node:readline/promises";
-import { ReadStream } from "node:tty";
 
+import { askTerminal } from "../lib/ask-terminal.mjs";
 import { InstallChain } from "../lib/install-chain.mjs";
 import { USAGE, parseChainArgs } from "../lib/install-chain-args.mjs";
 import { SkillPlacer } from "../lib/install-skills.mjs";
@@ -65,7 +64,6 @@ async function runChain(plan) {
       const rl = createInterface({ input: process.stdin, output: process.stdout });
       try { return await rl.question(question); } finally { rl.close(); }
     },
-    // The terminal itself, never stdin: stdin may carry the service key. Null when there is none to ask through.
     askTerminal: (question) => askTerminal(question, { windows }),
     unapproved: (name, url, approve) => unapprovedArtifacts(name, url, { ...wrapper, approve }),
     windows,
@@ -168,19 +166,4 @@ async function registryOnlyContent(root, file) {
   }
   const { sessionHttpServices } = await load("session-http.mjs");
   return sessionMcpEntriesFor(registry).length > 0 || sessionHttpServices(registry).length > 0;
-}
-
-/** One answer read from the controlling terminal, or null when this process has none (a pipe, a service, mintty). */
-async function askTerminal(question, { windows }) {
-  if (!process.stdout.isTTY) return null;
-  let input, output;
-  try {
-    input = new ReadStream(fs.openSync(windows ? "\\\\.\\CONIN$" : "/dev/tty", "r"));
-    output = fs.createWriteStream(null, { fd: fs.openSync(windows ? "\\\\.\\CONOUT$" : "/dev/tty", "w") });
-  } catch {
-    input?.destroy();
-    return null;
-  }
-  const rl = createInterface({ input, output });
-  try { return await rl.question(question); } finally { rl.close(); input.destroy(); output.destroy(); }
 }

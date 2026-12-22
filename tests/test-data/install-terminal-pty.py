@@ -91,6 +91,7 @@ prepareStack({ home, env: process.env, scripts: { 'aify-env': repo + '/bin/aify-
                     chunk = b""
                 output += chunk
             if not sent and b"(tuple fixture-tuple)? [y/N] " in output:
+                time.sleep(0.6)  # as a person does: after reading the question
                 os.write(master, (answer + "\n").encode())
                 sent = True
             marker = b"chain: complete" if answer == "yes" else b"chain: not complete"

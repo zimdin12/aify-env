@@ -113,7 +113,7 @@ const a=process.argv.slice(2),r=a[a.indexOf('--registry')+1],o=a[a.indexOf('--re
   fs.writeFileSync(answers, 'yes\n');
   const preload = path.join(f.home, 'controlled-terminal.mjs');
   // A prefilled file can answer before an asynchronous regular-file prompt finishes writing.
-  // Release the simulated keypress after the prompt's write callback. Native PTY tests own terminal lifetime.
+  // Release the simulated keypress after the prompt's write callback, and after the time a person needs to read it. Native PTY tests own terminal lifetime.
   fs.writeFileSync(preload, `import fs from 'node:fs';import tty from 'node:tty';import { PassThrough } from 'node:stream';import {syncBuiltinESMExports} from 'node:module';
 if (process.argv[1].endsWith('aify-env-install.mjs')) {
   let input, answer, outputFd;
@@ -131,7 +131,7 @@ if (process.argv[1].endsWith('aify-env-install.mjs')) {
     const write = output.write.bind(output);
     output.write = (chunk, ...args) => {
       if (!String(chunk).includes('[y/N]')) return write(chunk, ...args);
-      return write(chunk, error => { if (!error) input.end(answer); });
+      return write(chunk, error => { if (!error) setTimeout(() => input.end(answer), 400); });
     };
     return output;
   };

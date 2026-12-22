@@ -6,7 +6,8 @@ import { performance } from 'node:perf_hooks';
 import { CredentialInstallFixture, ROOT } from '../fixtures/install-credentials.mjs';
 
 if (process.platform !== 'win32') throw Error('native Windows prerequisite required');
-const answer = process.argv[2];
+const early = process.argv[2] === 'early'; // keys pressed while the install still works, then a real answer
+const answer = early ? 'y' : process.argv[2];
 if (!['y', 'n'].includes(answer)) throw Error('fixture answer required');
 const after = [];
 const f = await CredentialInstallFixture.create({ after: fn => after.push(fn) }, { required: false });
@@ -28,6 +29,7 @@ for (const key of ['NODE_OPTIONS','BASH_ENV','ENV','AIFY_AGENT_ID','AIFY_AGENT_L
 const entry = process.argv[3] || path.join(ROOT, 'bin/aify-env-install.mjs');
 const terminal = pty.spawn(process.execPath, [entry, '--connect',
   `fixture-service=${f.endpoint}`, '--client', 'claude'], { cwd: f.home, env, cols: 400, rows: 30, useConptyDll: true });
+if (early) terminal.write('\r');
 let output = '', answered = false, completed = null, forced = false, deadline;
 const cleanup = [];
 const endOwned = () => { if (forced) return; forced = true; cleanup.push('owned-terminal-kill'); terminal.kill(); };
@@ -35,7 +37,8 @@ const absolute = setTimeout(endOwned, 15000);
 const exited = new Promise(resolve => terminal.onExit(resolve));
 terminal.onData(text => {
   output += text;
-  if (!answered && output.includes('? [y/N] ')) { answered = true; terminal.write(answer + '\r'); }
+  // As a person does: after reading the question. An early line gets the question again, so answer the last one shown.
+  if (output.split('? [y/N] ').length > (early ? 2 : 1) && !answered) { answered = true; setTimeout(() => terminal.write(answer + '\r'), 600); }
   if (completed === null && output.includes(answer === 'y' ? 'chain: complete' : 'chain: not complete')) {
     completed = performance.now(); deadline = setTimeout(endOwned, 3000);
   }
