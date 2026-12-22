@@ -1,6 +1,6 @@
 # Work-PC rehearsal: aify-env and herdr on Linux after a v0.5.7 upgrade (2026-10-28)
 
-The question: on the owner's work PC (WSL, herdr wanted, upgraded from before 0.6), what happens after aify-comms'
+The question: on a PC with WSL, upgraded from before 0.6, where herdr is wanted, what happens after aify-comms'
 [upgrade rehearsal](https://github.com/zimdin12/aify-comms/blob/main/docs/evidence/2026-10-28-upgrade-rehearsal/README.md)
 stops, which is where aify-env would start? Debian bookworm in a container stands in for WSL. Throwaway containers
 only (`aify-wpc-svc`, `aify-wpc-client`, network `aify-wpc-net`, volume `aify-wpc-data`); nothing on the host was
