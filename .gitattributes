@@ -1,2 +1,4 @@
 # Other repositories pin these bytes by digest, including on Windows.
 lib/harness-facts-v1.json text eol=lf
+# Bash refuses CRLF line endings.
+scripts/suite-linux/inside.sh text eol=lf

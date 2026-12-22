@@ -602,6 +602,19 @@ and `npm test` with native Node and a built `node-pty` on each platform. On WSL,
 Linux dependencies; do not reuse Windows `node_modules`. Configure the peer checkouts for the suite on
 both platforms, and record skips by reason.
 
+**One command runs the Linux half,** on Linux itself or on Windows through WSL:
+
+```bash
+npm run suite:linux                                              # HEAD, with the Node version you run it with
+npm run suite:linux -- origin/main --node 22.24.0 --node 24.24.0 # another commit, with two Node versions
+```
+
+It tests a commit, never uncommitted changes. It builds fresh checkouts of Env, of the Wrapper commit that Env pins and
+of aify-comms, then runs the suite in a sandbox without a network. On Windows each version takes its own turn in the
+host-wide lease. It takes Wrapper and Comms from `AIFY_WRAPPER_REPO` and `AIFY_COMMS_REPO`, or from the folders beside
+this checkout, or else from GitHub. It says by name what is missing. Everything it makes is removed afterwards except the
+log, whose path it prints, and the Node versions it downloaded, kept in `~/.cache/aify-suite-linux` on the Linux side.
+
 On either platform, `pty-real.test.js` fails rather than skips when `node-pty` is unavailable. A green
 suite must not claim that the terminal path works without testing it. If the native build cannot succeed,
 Env still runs processes with piped stdio, and `aify-env doctor` reports the missing terminal support.
