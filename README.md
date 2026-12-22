@@ -558,6 +558,22 @@ npm test -- tests/one.test.js    # one file, under the same throwaway TEMP and H
 
 Run a single file through `npm test --`, not `node --test`. The runner creates and cleans up a private test home.
 
+**Start a big run through the host-wide lease** on a Windows computer that several projects share. That means a full
+suite, or more than about a hundred test files:
+
+```bash
+aify-env lease run host-heavy --class exclusive --cores 8 --memory-mib 4000 -- <program> [args...]
+```
+
+- An exclusive run waits until every other job in the lease has ended. Exclusive runs go in the order they asked.
+- The lease holds back only jobs that use it. Keep at most one run of a project waiting, so that others get in between.
+- The two numbers must fit what the computer has free. The full Linux suite used at most 1.5 GB.
+- Stopping the run frees the lease once everything it started has ended. `aify-env lease status` shows who holds it.
+- **For a suite in WSL,** start `wsl.exe` through bash or node, or let the suite write to a file inside WSL. Started
+  directly, `wsl.exe` prints nothing. The lease covers a WSL run only while its Windows side lives.
+- There is no lease on Linux itself: the command refuses to run there. So a suite started from inside WSL holds nothing
+  back and waits for nobody.
+
 If you need extra test scratch, create a fresh directory under the OS temp directory (`%TEMP%` on Windows,
 `os.tmpdir()` with the host's normal environment), outside both the checkout and the home directory's top level.
 Register an exit trap or `finally` in the same command that creates it, so failures clean up too. Check that the root
