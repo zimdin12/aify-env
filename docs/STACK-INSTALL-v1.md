@@ -82,9 +82,10 @@ reports that check as failed by name, with both paths and the exact step, and ex
 accepts npm's own bin, as today.
 
 **`aify-wrapper-check`** fails, by name, when:
-- a stack command found on PATH is not ours, and so also when it is found only in a version manager's folder;
-- the Node copy is missing, or a recorded script is missing;
-- a command file or the paths file does not have its recorded hash.
+- PATH finds a recorded command nowhere, or first in another folder, such as a version manager's;
+- another file beside a command has its name and an extension Windows or PowerShell also starts, such as `.ps1`;
+- the Node copy, a command file or the paths file is missing or does not have its recorded hash;
+- a recorded script is missing.
 
 **Between steps 3 and 5 below, the paths file does not match the record.** `aify-wrapper-check` then fails with "run the
 install again". aify-comms' installer does not compare that hash, because the step it runs is the repair. Every folder
@@ -111,7 +112,10 @@ Stopped before step 3, the old commands work as before. Stopped after it, runnin
 two things count as ours although no record names them yet: a command file with exactly the bytes the install writes, and
 a paths file whose `node` is a copy under `<root>/node/`.
 
-**A file of the same name that is not ours** stops the install before step 1. It lists every such file. With
+**Two installs at once:** the second one stops and names the first.
+
+**A file of the same name that is not ours** stops the install before step 1. It lists every such file. On Windows that
+includes a file with another extension that Windows or PowerShell starts, such as `aify-env.ps1`. With
 `--take-over-commands` it moves each one to `backup/` in step 4, just before its new file is written, and prints where.
 So a copy or a package install that fails leaves the old commands in place. It never touches a name that is not in the
 command list.
@@ -131,6 +135,12 @@ node bin/aify-env.mjs install
 ```
 
 Any Node the install supports will do, whichever version manager provides it. The install copies the Node that runs it.
+Supported is Node 22.20 or later within 22, and the install refuses any other version by name. A newer major version is
+added once aify-env's tests have passed on it.
+
+**An update** is the same command from a newer clone. An install puts in place the aify-env it runs from, so run from the
+recorded copy it only repairs. When the recorded aify-env is older than the one aify-comms needs, the aify-comms installer
+says so and prints this command.
 
 ## Commands in v1
 
