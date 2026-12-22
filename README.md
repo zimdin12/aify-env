@@ -572,6 +572,10 @@ npm test -- tests/one.test.js    # one file, under the same throwaway TEMP and H
 
 Run a single file through `npm test --`, not `node --test`. The runner creates and cleans up a private test home.
 
+**A test home on Windows does not hold the real Codex.** Codex asks Windows for the home folder and ignores `USERPROFILE`
+and `HOME`, so it reads and writes the real `~/.codex`. Whoever starts the real `codex` in a test home sets `CODEX_HOME`
+to a folder in it, which must exist, and compares `~/.codex` before and after.
+
 **Start a big run through the host-wide lease** on a Windows computer that several projects share. That means a full
 suite, or more than about a hundred test files:
 
