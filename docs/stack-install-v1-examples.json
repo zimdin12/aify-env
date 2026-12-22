@@ -1,0 +1,176 @@
+[
+ {
+  "name": "as installed on Windows",
+  "platform": "win32",
+  "verdict": "read",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\aify\\\\node\\\\22.20.0\\\\node.exe\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\aify\\\\packages\\\\20261222T043000Z\", \"commandsDir\": \"C:\\\\Users\\\\user\\\\.local\\\\bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\aify\\\\packages\\\\20261222T043000Z\\\\node_modules\\\\aify-env\\\\bin\\\\aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"aify-env.cmd\": \"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\aify\\\\packages\\\\20261222T043000Z\\\\node_modules\\\\aify-wrapper\\\\install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\", \"aify-wrapper-install.cmd\": \"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}}}}"
+ },
+ {
+  "name": "as installed on Linux",
+  "platform": "posix",
+  "verdict": "read",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"/home/user/.local/share/aify/packages/20261222T043000Z\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-env/bin/aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-wrapper/install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}}}"
+ },
+ {
+  "name": "both packages are linked checkouts",
+  "platform": "posix",
+  "verdict": "read",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": null, \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"/home/user/src/aify-env/bin/aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"/home/user/src/aify-wrapper/install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}}}"
+ },
+ {
+  "name": "one command only",
+  "platform": "posix",
+  "verdict": "read",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"/home/user/.local/share/aify/packages/20261222T043000Z\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-env/bin/aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}}}"
+ },
+ {
+  "name": "empty file",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": ""
+ },
+ {
+  "name": "cut off halfway",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": "
+ },
+ {
+  "name": "null",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "null"
+ },
+ {
+  "name": "a list",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "[]"
+ },
+ {
+  "name": "a byte order mark",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "\ufeff{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"/home/user/.local/share/aify/packages/20261222T043000Z\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-env/bin/aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-wrapper/install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}}}"
+ },
+ {
+  "name": "version 2",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "{\"version\": 2, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"/home/user/.local/share/aify/packages/20261222T043000Z\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-env/bin/aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-wrapper/install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}}}"
+ },
+ {
+  "name": "version as text",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "{\"version\": \"1\", \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"/home/user/.local/share/aify/packages/20261222T043000Z\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-env/bin/aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-wrapper/install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}}}"
+ },
+ {
+  "name": "no version",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "{\"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"/home/user/.local/share/aify/packages/20261222T043000Z\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-env/bin/aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-wrapper/install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}}}"
+ },
+ {
+  "name": "an unknown key",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"/home/user/.local/share/aify/packages/20261222T043000Z\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-env/bin/aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-wrapper/install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}}, \"extra\": 1}"
+ },
+ {
+  "name": "an unknown key inside node",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"arch\": \"x64\"}, \"npmPrefix\": \"/home/user/.local/share/aify/packages/20261222T043000Z\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-env/bin/aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-wrapper/install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}}}"
+ },
+ {
+  "name": "no npmPrefix",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-env/bin/aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-wrapper/install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}}}"
+ },
+ {
+  "name": "a relative npmPrefix",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"packages/x\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-env/bin/aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-wrapper/install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}}}"
+ },
+ {
+  "name": "a relative Node path",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"/home/user/.local/share/aify/packages/20261222T043000Z\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-env/bin/aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-wrapper/install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}}}"
+ },
+ {
+  "name": "a relative Node path on Windows",
+  "platform": "win32",
+  "verdict": "refused",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"home/user/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\aify\\\\packages\\\\20261222T043000Z\", \"commandsDir\": \"C:\\\\Users\\\\user\\\\.local\\\\bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\aify\\\\packages\\\\20261222T043000Z\\\\node_modules\\\\aify-env\\\\bin\\\\aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"aify-env.cmd\": \"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\aify\\\\packages\\\\20261222T043000Z\\\\node_modules\\\\aify-wrapper\\\\install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\", \"aify-wrapper-install.cmd\": \"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}}}}"
+ },
+ {
+  "name": "an uppercase hash",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}, \"npmPrefix\": \"/home/user/.local/share/aify/packages/20261222T043000Z\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-env/bin/aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-wrapper/install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}}}"
+ },
+ {
+  "name": "a short hash",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"/home/user/.local/share/aify/packages/20261222T043000Z\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-env/bin/aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-wrapper/install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}}}"
+ },
+ {
+  "name": "no commands",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"/home/user/.local/share/aify/packages/20261222T043000Z\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {}}"
+ },
+ {
+  "name": "commands as a list",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"/home/user/.local/share/aify/packages/20261222T043000Z\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": []}"
+ },
+ {
+  "name": "a command name with a path in it",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"/home/user/.local/share/aify/packages/20261222T043000Z\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-wrapper/install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}, \"../aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-env/bin/aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}}}"
+ },
+ {
+  "name": "an unknown command type",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"/home/user/.local/share/aify/packages/20261222T043000Z\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"python\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-env/bin/aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-wrapper/install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}}}"
+ },
+ {
+  "name": "a relative script",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"/home/user/.local/share/aify/packages/20261222T043000Z\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"bin/aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-wrapper/install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}}}"
+ },
+ {
+  "name": "a command with no files",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"/home/user/.local/share/aify/packages/20261222T043000Z\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-env/bin/aify-env.mjs\", \"files\": {}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-wrapper/install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}}}"
+ },
+ {
+  "name": "Windows without the .cmd",
+  "platform": "win32",
+  "verdict": "refused",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\aify\\\\node\\\\22.20.0\\\\node.exe\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\aify\\\\packages\\\\20261222T043000Z\", \"commandsDir\": \"C:\\\\Users\\\\user\\\\.local\\\\bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\aify\\\\packages\\\\20261222T043000Z\\\\node_modules\\\\aify-env\\\\bin\\\\aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"C:\\\\Users\\\\user\\\\AppData\\\\Local\\\\aify\\\\packages\\\\20261222T043000Z\\\\node_modules\\\\aify-wrapper\\\\install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\", \"aify-wrapper-install.cmd\": \"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"}}}}"
+ },
+ {
+  "name": "Linux with a .cmd",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"/home/user/.local/share/aify/packages/20261222T043000Z\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-env/bin/aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"aify-env.cmd\": \"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-wrapper/install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}}}"
+ },
+ {
+  "name": "a file of another command",
+  "platform": "posix",
+  "verdict": "refused",
+  "text": "{\"version\": 1, \"node\": {\"version\": \"22.20.0\", \"path\": \"/home/user/.local/share/aify/node/22.20.0/bin/node\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}, \"npmPrefix\": \"/home/user/.local/share/aify/packages/20261222T043000Z\", \"commandsDir\": \"/home/user/.local/bin\", \"paths\": {\"sha256\": \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}, \"commands\": {\"aify-env\": {\"package\": \"aify-env\", \"type\": \"node\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-env/bin/aify-env.mjs\", \"files\": {\"aify-env\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\", \"aify-comms\": \"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\"}}, \"aify-wrapper-install\": {\"package\": \"aify-wrapper\", \"type\": \"bash\", \"script\": \"/home/user/.local/share/aify/packages/20261222T043000Z/lib/node_modules/aify-wrapper/install.sh\", \"files\": {\"aify-wrapper-install\": \"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\"}}}}"
+ }
+]
