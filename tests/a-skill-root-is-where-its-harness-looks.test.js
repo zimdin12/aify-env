@@ -210,16 +210,35 @@ test('Hermes: AIFY_HERMES_AGENT selects the checkout over HERMES_HOME, and Windo
   assert.equal(rt.calls[0].options.cwd, 'D:\\hermes-agent');
 });
 
-test('Hermes: with neither variable it is not found, and nothing is run or guessed', () => {
-  const result = resolveSkillRoot('hermes', hermesIo({ run: never('run') }, {}));
-  assert.deepEqual(result, { root: null, searchRoots: [], problem: 'Hermes was not found: set HERMES_HOME, or AIFY_HERMES_AGENT to its checkout' });
+test("Hermes: the Python its installer recorded for this checkout is asked, before the checkout's own venv", () => {
+  // The key as Hermes 1.0.8 made it for this very path on a new Ubuntu.
+  const key = 'e8a0e62f489f2404', agent = '/home/newcomer/.hermes/hermes-agent', environment = '/home/newcomer/.hermes/installs/x/environments/y/venv';
+  const asked = (env, root, facts, realpath = (file) => file) => {
+    const rt = runtime({ answers: { [probeArgs]: hermesReply({}) } });
+    const readFile = (file) => { if (file !== `${root}/installs/${key}/facts.json`) throw new Error('ENOENT'); return facts; };
+    resolveSkillRoot('hermes', hermesIo(rt, env, { home: '/home/newcomer', readFile, realpath }));
+    return rt.calls[0].file;
+  };
+  const facts = JSON.stringify({ packages: { venv: { environment, extras: ['all'], resolved_lock: '/x/uv.lock', stamp: '5d66' } }, schema: 1 }), home = '/home/newcomer/.hermes', named = { AIFY_HERMES_AGENT: agent };
+  assert.equal(asked({ HERMES_HOME: home }, home, facts), `${environment}/bin/python`);
+  assert.equal(asked({ ...named, HERMES_HOME: '/srv/h/profiles/work' }, '/srv/h', facts), `${environment}/bin/python`, "a profile's root is above profiles/");
+  assert.equal(asked(named, home, facts), `${environment}/bin/python`, 'the native root, without HERMES_HOME');
+  assert.equal(asked({ AIFY_HERMES_AGENT: '/link' }, home, facts, () => agent), `${environment}/bin/python`, 'the key is made from the real path');
+  for (const other of ['torn', '{}', '{"packages":{"venv":{"environment":"relative"}}}']) assert.equal(asked({ HERMES_HOME: home }, home, other), `${agent}/venv/bin/python`);
+});
+
+test("Hermes: with neither variable it is asked from Hermes' own default home, and a relative path runs nothing", () => {
+  const rt = runtime({ answers: { [probeArgs]: hermesReply({}), [['-B', HERMES_PROBE, '--cwd', 'C:\\work'].join(' ')]: hermesReply({}) } });
+  resolveSkillRoot('hermes', hermesIo(rt, {}));
+  for (const env of [{}, { LOCALAPPDATA: 'E:\\local' }]) resolveSkillRoot('hermes', hermesIo(rt, env, { home: WIN_HOME, windows: true, cwd: 'C:\\work' }));
+  assert.deepEqual(rt.calls.map((call) => call.options.cwd), [`${POSIX_HOME}/.hermes/hermes-agent`, `${WIN_HOME}\\AppData\\Local\\hermes\\hermes-agent`, 'E:\\local\\hermes\\hermes-agent']);
   assert.equal(resolveSkillRoot('hermes', hermesIo({ run: never('run') }, { AIFY_HERMES_AGENT: 'hermes-agent' })).problem, 'AIFY_HERMES_AGENT is not an absolute path');
   assert.equal(resolveSkillRoot('hermes', hermesIo({ run: never('run') }, { HERMES_HOME: '/h' }, { cwd: undefined })).problem, 'the folder Hermes is asked from is not an absolute path');
 });
 
 test('Hermes: a missing venv Python is named; a probe that cannot run is refused by its code', () => {
   const missing = runtime({ answers: { [probeArgs]: { status: null, stdout: '', error: Object.assign(new Error('spawn'), { code: 'ENOENT' }) } } });
-  assert.equal(resolveSkillRoot('hermes', hermesIo(missing, { HERMES_HOME: '/h' })).problem, "Hermes' Python is not at /h/hermes-agent/venv/bin/python");
+  assert.equal(resolveSkillRoot('hermes', hermesIo(missing, { HERMES_HOME: '/h' })).problem, "Hermes' Python is not at /h/hermes-agent/venv/bin/python. When Hermes is elsewhere, set HERMES_HOME, or AIFY_HERMES_AGENT to its checkout");
   const slow = runtime({ answers: { [probeArgs]: { status: null, stdout: '', error: Object.assign(new Error('spawn'), { code: 'ETIMEDOUT' }) } } });
   assert.equal(resolveSkillRoot('hermes', hermesIo(slow, { HERMES_HOME: '/h' })).problem, 'the Hermes skill probe did not answer within 120 s');
 });
