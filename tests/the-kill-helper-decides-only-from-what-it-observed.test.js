@@ -49,8 +49,11 @@ public class FakeHeldWin : IHeldWin {
     ppid = ParentOf.ContainsKey(pid) ? ParentOf[pid] : 0;
     return QueryStatus.ContainsKey(pid) ? QueryStatus[pid] : 0;
   }
-  public bool Terminate(System.IntPtr handle, out int error) { Terminated.Add(Pid(handle)); ended.Add(Pid(handle)); error = 0; return true; }
-  public uint Wait(System.IntPtr handle, uint ms) { return ended.Contains(Pid(handle)) ? 0u : 258u; }
+  // Refused: false with that error. A pid in Ending is already on its way out: only a wait that lasts sees it end.
+  public System.Collections.Generic.Dictionary<uint, int> Refused = new System.Collections.Generic.Dictionary<uint, int>();
+  public System.Collections.Generic.HashSet<uint> Ending = new System.Collections.Generic.HashSet<uint>();
+  public bool Terminate(System.IntPtr handle, out int error) { if (Refused.TryGetValue(Pid(handle), out error)) return false; Terminated.Add(Pid(handle)); ended.Add(Pid(handle)); error = 0; return true; }
+  public uint Wait(System.IntPtr handle, uint ms) { return ended.Contains(Pid(handle)) || (ms > 0 && Ending.Contains(Pid(handle))) ? 0u : 258u; }
   public void Close(System.IntPtr handle) { }
   public System.Collections.Generic.List<uint[]> Processes(out bool made, out int madeError, out bool firstOk, out int firstError, out int stopError) {
     made = Made; madeError = MadeError; firstOk = FirstOk; firstError = FirstError; stopError = StopError;
@@ -110,6 +113,8 @@ test("Run ends the whole live tree, and only what it could identify", { skip: on
     ["the root's creation time could not be read: nothing is ended", "$w.TimesError[100] = 6", { code: 3, said: /^gone could not read 100's creation time \(error 6\)$/, terminated: [] }],
     ["answered no: nothing is ended", "", { code: 4, said: /released$/, terminated: [] }, "no"],
     ["a child refused with access denied is still running: said, not ended, not skipped", "$w.OpenError[200] = 5", { code: 5, said: /failed could not open child 200 of 100 \(error 5\)$/, terminated: [100] }],
+    ["a child that refuses its end and stays is said", "$w.Refused[200] = 5", { code: 5, said: /failed could not end 200 \(error 5\)$/, terminated: [100, 300] }],
+    ["a child that refuses its end because it is already ending is no problem", "$w.Refused[200] = 5; [void]$w.Ending.Add(200)", { code: 0, said: /done 3$/, terminated: [100, 300] }],
     ["a child gone since the listing (87) is nothing left to end", "$w.OpenError[200] = 87", { code: 0, said: /done 1$/, terminated: [100] }],
     ["a child whose identity could not be queried is not ended", "$w.QueryStatus[200] = -1073741823", { code: 5, said: /failed could not read child 200's identity \(status -1073741823, times read\)$/, terminated: [100] }],
     ["a child whose creation time could not be read is not ended", "$w.TimesError[200] = 6", { code: 5, said: /failed could not read child 200's identity \(status 0, times error 6\)$/, terminated: [100] }],
