@@ -50,6 +50,10 @@ most common health body in existence and identifies nobody. Reporting what you O
 The consequence for this protocol: those two fields may gain members, but neither may become optional
 without breaking every consumer's ability to tell an environment from a stranger on the same port.
 
+`plugins` lists the service plugins that started. `pluginFailures` lists every registered service whose plugin is not
+running now: `{service, stage, reason}`, with `stage` one of `build`, `interface` or `start`. The reason is one short
+line with that service's keys taken out. An entry goes when the plugin starts or the service leaves the registry.
+
 The host also reports its optional `ownerIdentity` (null when owning capture failed) and
 `ownershipRecovery: {ready, state, problem, displacedPid, unresolvedRecords}`. A bound listener with
 `ready:false` serves diagnostics but refuses managed/raw starts. `status:"healthy"` alone is not spawn

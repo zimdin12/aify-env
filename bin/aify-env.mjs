@@ -408,6 +408,7 @@ const server = createServer(createDaemonHttp({
         // 2026-09-02 the first was healthy while the second was refused every time for hours with
         // nothing anywhere able to say so. `/health` reported the half that was fine.
         plugins: servicePlugins.report(),
+        pluginFailures: servicePlugins.failures.list(),
         diagnosticNotices: NOTICES.diagnostics(),
         serviceContacts: [...servicePlugins.capabilities('serviceContact').map(read => read()).filter(Boolean),
           ...advertiser.contacts()],
