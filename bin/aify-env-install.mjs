@@ -5,7 +5,10 @@
 //
 //   aify-env install --connect aify-comms=http://host:8800 --client claude --secret aify-comms.credentialRef=<file>
 //
-// Exit codes: 0 complete, 78 refused or incomplete (each problem and pending client is named). Set as exitCode, never by
+// With --packages-only it installs aify-env and aify-wrapper and stops there (lib/stack-install.mjs).
+//
+// Exit codes: 0 complete, 79 complete except that PATH does not find the commands yet, 78 refused or incomplete (each
+// problem and pending client is named). Set as exitCode, never by
 // process.exit(): the dispatcher (bin/aify-env.mjs) flushes stdout before it exits, and a pipe would lose the report.
 
 import { spawnSync } from "node:child_process";
@@ -20,15 +23,19 @@ import { ReadStream } from "node:tty";
 import { InstallChain, USAGE, parseChainArgs } from "../lib/install-chain.mjs";
 import { SkillPlacer } from "../lib/install-skills.mjs";
 import { resolveSkillRoot, spawnRun } from "../lib/skill-roots.mjs";
-import { resolveExecutable } from "../lib/interpreter.mjs";
+import { scriptBash } from "../lib/interpreter.mjs";
 import { pinnedWrapperPayload, wrapperInstallSource } from "../lib/wrapper-pin.mjs";
-import { ensureWrapper } from "../lib/wrapper-bootstrap.mjs";
+import { StackInstall } from "../lib/stack-install.mjs";
+import { pathProblem } from "../lib/stack-path.mjs";
+import { readStackRecord } from "../lib/stack-record.mjs";
 import { approvedInstaller, connectRecorded, envWithout, gitCheckout, installerSkillHandoff, packageAssets, registryKeyEnv, registryPath, runMarked, unapprovedArtifacts, wrapperModules } from "../lib/install-chain-host.mjs";
 
 const args = process.argv.slice(2);
 const checkOnly = args[0] === "--check-guided-install-args";
-if (args.length === 1 && ["--supports-skills-handoff-v1", "--supports-guided-drop-v1"].includes(args[0])) {
+if (args.length === 1 && ["--supports-skills-handoff-v1", "--supports-guided-drop-v1", "--supports-stack-install-v1"].includes(args[0])) {
   process.exitCode = 0;
+} else if (args.length === 1 && args[0] === "--is-linked-checkout") {
+  process.exitCode = new StackInstall().linked ? 0 : 1; // install.sh asks: a linked checkout needs its own dependencies
 } else {
   const plan = parseChainArgs(checkOnly ? args.slice(1) : args);
   if (plan.problem) process.stderr.write(`aify-env install: ${plan.problem}\n${USAGE}\n`);
@@ -41,14 +48,13 @@ async function runChain(plan) {
   const home = os.homedir();
   const registry = registryPath(env, home);
   const windows = process.platform === "win32";
-  // Git Bash by its path: a bare `bash` on Windows can be WSL's, which cannot open a C: path (lib/interpreter.mjs).
-  const bash = resolveExecutable("bash");
+  const bash = scriptBash(env);
   const say = (line) => process.stdout.write(`[aify-env] ${line}\n`);
   const stdinKey = plan.secretStdin ? fs.readFileSync(0, "utf8") : undefined;
 
   const wrapperSource = wrapperInstallSource(env);
   const skillPlacer = new SkillPlacer({ home });
-  let wrapperRoot, wrapper;
+  let envRoot, wrapperRoot, wrapper;
 
   const io = {
     env,
@@ -65,12 +71,17 @@ async function runChain(plan) {
     preparePolicy: ({ file, args, elevate }) => spawnSync(elevate ? "sudo" : file,
       elevate ? [file, ...args] : args, { env, stdio: "inherit" }).status,
     ensurePackages: async () => {
-      const installed = await ensureWrapper({ source: wrapperSource,
-        pinnedDigest: env.AIFY_INSTALL_WRAPPER_SOURCE ? null : pinnedWrapperPayload(), env, say });
-      if (installed.problem) return installed;
-      wrapperRoot = installed.root;
+      const { link, linkWrapper, takeOver } = plan;
+      const digest = env.AIFY_INSTALL_WRAPPER_SOURCE ? null : pinnedWrapperPayload();
+      try { ({ envRoot, wrapperRoot } = await new StackInstall({ env, home, say }).install({ wrapper: { source: wrapperSource, digest }, link, linkWrapper, takeOver })); }
+      catch (error) { return { problem: error.message }; }
+      if (plan.packagesOnly) return true;
       wrapper = await wrapperModules(wrapperRoot, { requireDrop: plan.drops.length > 0 });
       return wrapper.problem ? wrapper : true;
+    },
+    pathProblem: () => {
+      const { commands, commandsDir } = readStackRecord({ env, home });
+      return pathProblem({ commands: Object.keys(commands), commandsDir, env });
     },
     approvedInstaller: (name, url, approve) => approvedInstaller(name, url, {
       ...wrapper, approve,
@@ -98,7 +109,8 @@ async function runChain(plan) {
       npmLs: (prefix) => JSON.parse(wrapper.npmTool(wrapper.npmCliBeside(process.execPath), env, Error)(["ls", "--prefix", prefix, "--json", "--long", "--depth=0"]) || "{}"),
     }),
     connect: ({ name, url, keys, stdin, approve, noPrompt, drop }) => {
-      const args = [path.join(wrapperRoot, "bin", "aify-wrapper-connect.mjs"), name, url, "--registry", registry];
+      const args = [path.join(wrapperRoot, "bin", "aify-wrapper-connect.mjs"), name, url, "--registry", registry,
+        "--aify-env", path.join(envRoot, "bin", "aify-env.mjs")];
       for (const key of keys) args.push(...(key.field === "credentialRef" ? ["--key-file", key.file] : ["--secret-file", `${key.field}=${key.file}`]));
       if (stdin?.field === "credentialRef") args.push("--key-stdin");
       for (const digest of approve) args.push("--approve", digest);

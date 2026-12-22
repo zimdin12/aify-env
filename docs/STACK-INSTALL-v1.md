@@ -1,6 +1,6 @@
 # The stack's own Node and commands, v1
 
-Agreed format, not built yet ([aify-wrapper#39](https://github.com/zimdin12/aify-wrapper/issues/39)). A version manager
+Agreed in [aify-wrapper#39](https://github.com/zimdin12/aify-wrapper/issues/39). A version manager
 such as nvm takes npm's global commands off PATH when it switches Node. So the stack keeps its own copy of Node and its
 own commands. **aify-env's install is the only writer** of everything below. aify-comms' installer starts it, and
 `aify-wrapper-check` only reads. None of the three installs into npm's global folder.
@@ -33,7 +33,8 @@ it linked without the flag.
 ## `aify-commands.paths`
 
 ASCII text, one `key=value` per line, with CRLF or LF. `node` names the Node copy, `bash` a bash when a command needs
-one, and every other key is a command's name with its script.
+one, and every other key is a command's name with its script. On Windows, `bash` is Git's `bin/bash.exe`. Git's
+`usr/bin/bash.exe` does not put Git's programs on PATH, and `System32/bash.exe` is WSL's.
 
 ```
 node=../../AppData/Local/aify/node/22.20.0/node.exe
@@ -126,7 +127,9 @@ the old record names still exists, so a reader of the old record finds working f
 1. Copy Node with its npm, then run the copy once with `--version`. If that fails, stop with its message. An install that
    already runs from the recorded copy copies nothing. When the folder for this version holds another build of Node, it is
    used if the record names it and it has its recorded hash. Otherwise the install stops and says what to delete.
-2. Install the packages with the copy, into a new `packages/<UTC time>/`. When no package changes, keep the recorded folder.
+2. Install the packages with the copy, into a new `packages/<UTC time>/`. When no package changes and the recorded folder
+   still has every dependency they declare, keep it. npm reports success when an optional dependency could not be
+   installed, so the install checks for each one, and stops with its name when one is missing.
 3. Write `aify-commands.paths` to a temporary name, then rename it.
 4. Write the command files that are missing.
 5. Write `stack.json` to a temporary name, then rename it.
@@ -171,6 +174,9 @@ Both are one command, and it can come from either side:
 
 - `./install.sh` of aify-comms, which brings aify-env as above;
 - `./install.sh` in a clone of aify-env.
+
+The install step takes `--connect` with its services, or `--packages-only` to connect nothing. Without either it lists its
+options and changes nothing.
 
 Until there is a copy, the Node on PATH runs it, whichever version manager provides it. The install copies the Node that
 runs it. Supported is Node 22.20 or later within 22, and the install refuses any other version by name. A newer major

@@ -25,7 +25,7 @@ function entry(args, cwd) {
     cwd, encoding: "utf8", env: { PATH: `${toBash(bin)}:/usr/bin:/bin`, HOME: cwd, USERPROFILE: cwd, SYSTEMROOT: process.env.SYSTEMROOT ?? "" },
   });
   const calls = fs.existsSync(path.join(bin, "node.log")) ? fs.readFileSync(path.join(bin, "node.log"), "utf8") : "";
-  return { status: run.status, stderr: run.stderr, chain: calls.split("\n").find((l) => l.includes("aify-env-install.mjs")) ?? "" };
+  return { status: run.status, stderr: run.stderr, chain: calls.split("\n").find((l) => l.includes("aify-env-install.mjs") && l.includes("--connect")) ?? "" };
 }
 
 test("relative --secret and --installer paths are made absolute against the caller's directory", () => {
@@ -36,6 +36,14 @@ test("relative --secret and --installer paths are made absolute against the call
   assert.ok(out.chain, "the chain was not started");
   assert.ok(out.chain.includes(`--secret aify-comms.credentialRef=${here}/./key`), out.chain);
   assert.ok(out.chain.includes(`--installer aify-comms=${here}/sub/install.sh`), out.chain);
+});
+
+test("a relative --link-wrapper folder is made absolute too", () => {
+  const caller = fs.mkdtempSync(path.join(os.tmpdir(), "entry-caller-"));
+  const here = toBash(spawnSync(BASH, ["-c", "pwd"], { cwd: caller, encoding: "utf8" }).stdout.trim());
+  const chain = ["--connect", "aify-comms=http://c.test:8800", "--client", "claude", "--link", "--link-wrapper"];
+  assert.ok(entry([...chain, "../w"], caller).chain.endsWith(`--link --link-wrapper ${here}/../w`));
+  assert.ok(entry([...chain, "D:/w"], caller).chain.endsWith("--link --link-wrapper D:/w"));
 });
 
 test("absolute paths, and values the chain will refuse, pass through unchanged", () => {

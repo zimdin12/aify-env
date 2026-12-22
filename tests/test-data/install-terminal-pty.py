@@ -14,7 +14,7 @@ import time
 entry, answer, node = sys.argv[1:]
 with tempfile.TemporaryDirectory(prefix="install-terminal-", dir="/tmp") as temp:
     root = Path(temp)
-    home, prefix, wrapper = root / "home", root / "npm", root / "wrapper-source"
+    home, wrapper = root / "home", root / "wrapper-source"
     for directory in [home, wrapper / "lib", wrapper / "bin", root / "tmp"]:
         directory.mkdir(parents=True, exist_ok=True)
 
@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix="install-terminal-", dir="/tmp") as temp
         if executable:
             file.chmod(0o700)
 
-    # Only the private npm prefix is real. No network, policy action, client runtime or real registry is reached.
+    # The stack folder is a prepared one (tests/fixtures/prepared-stack.mjs). No network, policy action, client runtime or real registry is reached.
     modules = {
         "connect-http.mjs": "export async function fetchSpec(){return {artifacts:[{id:'fixture-artifact',source:{git:{repo:'fixture/package',revision:'fixture-revision'}}}]}};",
         "service-spec.mjs": "export function validateSpec(){return {ok:true}};export function tupleDigest(){return 'fixture-tuple'};",
@@ -46,9 +46,14 @@ fs.writeFileSync(file('--registry'), JSON.stringify({version:1,services:{'fixtur
 fs.writeFileSync(file('--report-file'),JSON.stringify({installed:[],pending:[]}));
 fs.appendFileSync(process.env.HOME+'/effects','connect\\n');
 """)
-    env = {"PATH": str(prefix / "bin") + ":/usr/bin:/bin", "HOME": str(home), "USERPROFILE": str(home),
+    env = {"PATH": str(home / ".local/bin") + ":/usr/bin:/bin", "HOME": str(home), "USERPROFILE": str(home),
            "TMPDIR": str(root / "tmp"), "AIFY_SERVICE_REGISTRY": str(home / "registry.json"), "TERM": "xterm",
-           "npm_config_prefix": str(prefix), "npm_config_offline": "true", "AIFY_INSTALL_WRAPPER_SOURCE": str(wrapper)}
+           "npm_config_offline": "true", "AIFY_INSTALL_WRAPPER_SOURCE": str(wrapper)}
+    repo = Path(entry).resolve().parent.parent
+    subprocess.run([node, "--input-type=module", "-e", """const [repo, home, wrapper] = process.argv.slice(1);
+const { prepareStack } = await import(new URL('tests/fixtures/prepared-stack.mjs', 'file://' + repo + '/'));
+prepareStack({ home, env: process.env, scripts: { 'aify-env': repo + '/bin/aify-env.mjs', 'aify-wrapper': wrapper + '/bin/aify-wrapper-connect.mjs' } });
+""", str(repo), str(home), str(wrapper)], env=env, check=True)
     version = subprocess.run([node, "--version"], env=env, capture_output=True, text=True, check=True).stdout.strip()
     argv = [node, entry, "--connect", "fixture-service=http://fixture.invalid", "--client", "codex",
             "--installer", "fixture-service=" + str(root / "installer.sh")]

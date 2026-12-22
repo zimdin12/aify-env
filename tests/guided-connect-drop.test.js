@@ -141,7 +141,7 @@ test('shell sends an explicit drop through parser preflight before npm, then thr
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'guided-drop-shell-'));
   t.after(() => fs.rmSync(home, { force: true, recursive: true }));
   const fake = (name, body) => fs.writeFileSync(path.join(home, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o700 });
-  fake('node', 'printf "node %s\\n" "$*"; if [ "${2:-}" = --check-guided-install-args ]; then exit "$PREFLIGHT"; fi');
+  fake('node', 'printf "node %s\\n" "$*"; if [ "${2:-}" = --check-guided-install-args ]; then exit "$PREFLIGHT"; fi; [ "${2:-}" != --is-linked-checkout ]');
   fake('npm', 'printf "npm %s\\n" "$*"');
   const bash = spawnSync('bash', ['-c', 'p="$(command -v bash)"; cygpath -w "$p" 2>/dev/null || echo "$p"'], { encoding: 'utf8' }).stdout.trim();
   const run = (check, argv = args) => spawnSync(bash, [path.join(ROOT, 'install.sh').split(path.sep).join('/'), ...argv, '--drop', `${service}=keyEnv`], {
@@ -153,7 +153,8 @@ test('shell sends an explicit drop through parser preflight before npm, then thr
   assert.doesNotMatch(rejected.stdout, /^npm /m);
   const accepted = run(0);
   assert.equal(accepted.status, 0, accepted.stderr);
-  const forwards = accepted.stdout.split('\n').filter(line => line.includes('aify-env-install.mjs'));
+  const forwards = accepted.stdout.split('\n').filter(line => line.includes('aify-env-install.mjs') && !line.includes('--is-linked-checkout'));
+  assert.doesNotMatch(accepted.stdout, /^npm /m, 'only a linked checkout needs its own dependencies');
   assert.equal(forwards.length, 2);
   assert.ok(forwards.every(line => line.endsWith(`--drop ${service}=keyEnv`)));
   const standalone = run(0, []);

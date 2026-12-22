@@ -10,7 +10,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { packWrapper } from "../lib/wrapper-bootstrap.mjs";
+import { packPackage } from "../lib/stack-packages.mjs";
 import { pinnedWrapperPayload, pinnedWrapperSource, wrapperInstallSource } from "../lib/wrapper-pin.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -34,7 +34,7 @@ test("the recorded wrapper digest matches npm's payload at the pinned commit", (
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'wrapper-pin-'));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
   const env = { ...process.env, npm_config_cache: path.join(scratch, 'npm-cache'), npm_config_offline: 'true' };
-  const { digest } = packWrapper({ source: path.resolve(source), scratch, env });
+  const { digest } = packPackage({ name: 'aify-wrapper', source: path.resolve(source), scratch, env });
   assert.equal(digest, pinnedWrapperPayload(), `update aifyWrapperPayload for wrapper pin ${pin}`);
 });
 

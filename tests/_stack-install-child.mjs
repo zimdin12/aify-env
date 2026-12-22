@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const { home, env, from, wrapper, digest = null, end = {} } = JSON.parse(process.argv[2]);
+const { home, env, from, wrapper, digest = null, end = {}, ...flags } = JSON.parse(process.argv[2]);
 const rename = fs.renameSync;
 fs.renameSync = (source, target) => {
   if (path.basename(target) === end.before) process.exit(9);
@@ -13,7 +13,10 @@ fs.renameSync = (source, target) => {
 };
 const { StackInstall } = await import('../lib/stack-install.mjs');
 try {
-  const roots = await new StackInstall({ home, env: { ...process.env, ...env }, from, say: (line) => console.log(line) }).install({ wrapper: { source: wrapper, digest } });
+  // As PowerShell and cmd.exe hand it on: a copy of their environment holds PATH as `Path`.
+  const all = { ...process.env, ...env, PATH: env.PATH ?? process.env.PATH };
+  const given = process.platform === 'win32' ? Object.fromEntries([...Object.entries(all).filter(([name]) => name.toUpperCase() !== 'PATH'), ['Path', all.PATH]]) : all;
+  const roots = await new StackInstall({ home, env: given, from, say: (line) => console.log(line) }).install({ wrapper: { source: wrapper, digest }, ...flags });
   console.log(`ROOTS ${JSON.stringify(roots)}`);
 } catch (error) {
   console.log(`REFUSED ${error.message}`);

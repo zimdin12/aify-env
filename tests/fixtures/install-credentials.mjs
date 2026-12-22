@@ -8,6 +8,7 @@ import { once } from 'node:events';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { credentialRoot, writeCredentialFile } from '../../lib/credential-fs.mjs';
 import { defaultCredentialRef } from '../../lib/credential-store.mjs';
+import { prepareStack } from './prepared-stack.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const KEY = 'fixture-credential-0123456789abcdef';
@@ -81,7 +82,7 @@ export class CredentialInstallFixture {
     const result = await writeCredentialFile({ root: this.root, ref, value }); assert.equal(result.ok, true, result.detail); return ref;
   }
   defaultRef() { return defaultCredentialRef('aify-comms'); }
-  // CLI tests pass through bootstrap. Pack the already configured fixture and let real npm own its global bins.
+  // CLI tests pass through the install step. It finds this aify-env and the configured wrapper as linked checkouts.
   prepareGuidedWrapper({ render = false, recordRender = false } = {}) {
     const source = path.join(this.home, 'wrapper-source');
     for (const dir of ['lib', 'bin']) fs.cpSync(path.join(this.wrapperRoot, dir), path.join(source, dir), { recursive: true });
@@ -96,24 +97,15 @@ export class CredentialInstallFixture {
     }
     fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({ name: 'aify-wrapper', version: '0.0.0', type: 'module',
       bin: { 'aify-wrapper-check': 'bin/aify-wrapper-check.mjs' } }));
-    const prefix = path.join(this.home, 'guided-npm');
-    const bin = process.platform === 'win32' ? prefix : path.join(prefix, 'bin');
-    const env = { ...this.environment(), PATH: bin + path.delimiter + process.env.PATH, npm_config_prefix: prefix, npm_config_offline: 'true',
-      npm_config_cache: path.join(this.home, 'npm-cache'), AIFY_INSTALL_WRAPPER_SOURCE: source };
-    const npm = (...args) => {
-      const result = spawnSync(process.execPath, [process.env.npm_execpath, ...args], { env, cwd: this.home, encoding: 'utf8', timeout: 15000 });
-      assert.equal(result.status, 0, `${result.stderr}\n${result.stdout}`);
-      return result.stdout.trim();
-    };
-    const [pack] = JSON.parse(npm('pack', '--json', '--ignore-scripts', source));
-    npm('install', '-g', '--no-audit', '--no-fund', '--ignore-scripts', path.join(this.home, pack.filename));
-    const installed = path.join(npm('root', '-g'), 'aify-wrapper');
     const dependencies = path.join(this.wrapperRoot, 'node_modules');
-    if (fs.existsSync(dependencies)) fs.cpSync(dependencies, path.join(installed, 'node_modules'), { recursive: true });
-    return env;
+    if (fs.existsSync(dependencies)) fs.cpSync(dependencies, path.join(source, 'node_modules'), { recursive: true });
+    const env = { ...this.environment(), npm_config_offline: 'true', npm_config_cache: path.join(this.home, 'npm-cache'), AIFY_INSTALL_WRAPPER_SOURCE: source };
+    const commands = prepareStack({ home: this.home, env, scripts: {
+      'aify-env': path.join(ROOT, 'bin', 'aify-env.mjs'), 'aify-wrapper': path.join(source, 'bin', 'aify-wrapper-check.mjs') } });
+    return { ...env, PATH: commands + path.delimiter + process.env.PATH };
   }
   environment(extra = {}) {
-    const env = { ...process.env, HOME: this.home, USERPROFILE: this.home, APPDATA: this.home, LOCALAPPDATA: this.home,
+    const env = { ...process.env, HOME: this.home, USERPROFILE: this.home, APPDATA: this.home, LOCALAPPDATA: this.home, XDG_DATA_HOME: this.home,
       AIFY_SERVICE_REGISTRY: this.registry, FIXTURE_NPM_ROOT: this.npmRoot, PATH: this.bin + path.delimiter + process.env.PATH };
     delete env.FIXTURE_SERVICE_KEY;
     return { ...env, ...extra };

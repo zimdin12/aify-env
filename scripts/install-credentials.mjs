@@ -8,9 +8,10 @@ import { registryPath } from '../lib/install-chain-host.mjs';
 import { InstallCredentialRegistration } from '../lib/install-credential-registration.mjs';
 import { InstallCredentialReadiness } from '../lib/install-credential-readiness.mjs';
 import { InstallCredentials } from '../lib/install-credentials.mjs';
+import { readStackRecord, recordedRoot } from '../lib/stack-record.mjs';
 import { servicesWithPlugins } from '../lib/plugins/index.mjs';
 
-const ROOT = fileURLToPath(new URL('../', import.meta.url));
+const HERE = fileURLToPath(new URL('../', import.meta.url));
 const say = line => process.stdout.write(`[aify-env] ${line}\n`);
 
 /** Read the literal token without echo; the credential owner's validation decides whether it is usable. */
@@ -30,7 +31,9 @@ async function askSecretly(prompt) {
 
 async function main() {
   const env = process.env, home = os.homedir(), registry = path.resolve(registryPath(env, home));
-  const registration = new InstallCredentialRegistration({ env, home, envRoot: ROOT, registry });
+  // The installed aify-env stores the key, so that nothing written names the folder this was installed from.
+  const record = readStackRecord({ env, home }), envRoot = record ? recordedRoot(record, 'aify-env') : HERE;
+  const registration = new InstallCredentialRegistration({ env, home, envRoot, registry });
   const readiness = new InstallCredentialReadiness({ env, root: credentialRoot(home), registration });
   const installer = new InstallCredentials({ registry, registration, readiness, plugins: new Set(servicesWithPlugins()), ask: askSecretly, say });
   const result = await installer.run({ interactive: Boolean(process.stdin.isTTY) && !process.argv.includes('--no-prompt') });

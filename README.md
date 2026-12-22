@@ -23,8 +23,24 @@ For cross-repo ownership or where to keep evidence, see [stack roles and evidenc
 ```bash
 git clone https://github.com/zimdin12/aify-env
 cd aify-env
-npm install
+./install.sh
 ```
+
+It needs Node 22.20 or later within 22, git, and on Windows Git for Windows. On Linux it also needs `python3`, `make` and
+a C++ compiler, because node-pty is built there.
+
+**It installs copies, so the clone may be deleted afterwards.** Node, aify-env and aify-wrapper go into the stack's own
+folder: `%LOCALAPPDATA%\aify` on Windows, `~/.local/share/aify` elsewhere. The commands go into `~/.local/bin`. A version
+manager that switches Node therefore doesn't take them away. Each update gets a new folder, about 250 MB, and nothing
+deletes the old ones. [The format](docs/STACK-INSTALL-v1.md) has the details.
+
+- **Exit 79** means that everything is installed and only PATH doesn't find the commands yet. The last lines name the step.
+- **A file in `~/.local/bin` with one of our names that isn't ours** stops the install before it changes anything.
+  `--take-over-commands` moves such files to a backup folder.
+- **An aify-env that npm installed earlier** stays in place, and may come first on PATH. The install then says so. Remove
+  it with `npm uninstall -g aify-env aify-wrapper`.
+- **To work on aify-env itself,** use `./install.sh --link`: the commands then run this checkout. `--link-wrapper <folder>`
+  does the same for aify-wrapper. Once linked, a checkout stays linked at the next install from it.
 
 **On a new PC, install and connect everything in one run** (guided install S2):
 
@@ -32,11 +48,8 @@ npm install
 ./install.sh --connect aify-comms=http://<host>:8800 --client claude --secret aify-comms.credentialRef=<key file>
 ```
 
-It installs aify-env and checks npm's global aify-wrapper against the tested commit and package bytes in `package.json`.
-It reuses a match and upgrades a stale npm-owned wrapper through npm. A linked checkout is reused only when its
-packed payload and npm launchers match; update a stale checkout at the named path, install its dependencies there,
-then rerun. A foreign launcher or another wrapper earlier on PATH is refused without being replaced.
-Once the wrapper is verified, the chain acquires each `--connect` service's approved artifact,
+It installs aify-env and the aify-wrapper it was tested with: the commit and the package bytes in `package.json`. A linked
+aify-wrapper checkout must have those bytes too. Then the chain acquires each `--connect` service's approved artifact,
 connects it (`aify-wrapper-connect`), renders launchers from the committed registry, applies the service's assets for
 clients whose CLI is present, and reports what is pending. Keys come from a file or `--secret-stdin`, never argv.
 A tuple the catalogue does not approve is refused with the `--approve <digest>` that approves it. `aify-env install`
@@ -131,8 +144,7 @@ success:
 ./install.sh --plan-only     # say what would happen; install nothing, ask nothing
 ```
 
-`npm install -g .` still works and is what `install.sh` runs. What it does not do is notice a missing
-credential, which is the whole reason the script exists.
+Don't use `npm install -g .`: it puts a second aify-env into npm's global folder, where PATH may find it first.
 
 The credential step follows the exact published registry reference and runtime resolver. Keyless readiness
 comes from the service's validated secret declaration or its credential-free declared API probe, never

@@ -35,7 +35,10 @@ function host(t) {
   const tell = (label) => `#!/usr/bin/env node\nconsole.log(JSON.stringify({ label: ${JSON.stringify(label)}, node: process.execPath, args: process.argv.slice(2) }));\n`;
   const source = (label) => {
     const from = path.join(top, label, 'aify-env'), wrapper = path.join(top, label, 'aify-wrapper');
-    put(path.join(from, 'package.json'), JSON.stringify({ name: 'aify-env', version: '1.0.0', bin: { 'aify-env': 'bin/aify-env.mjs' } }));
+    // What npm would fetch travels inside the package, so no test needs a network.
+    put(path.join(from, 'package.json'), JSON.stringify({ name: 'aify-env', version: '1.0.0', bin: { 'aify-env': 'bin/aify-env.mjs' },
+      optionalDependencies: { 'aify-fixture-dep': '1.0.0' }, bundleDependencies: ['aify-fixture-dep'] }));
+    put(path.join(from, 'node_modules', 'aify-fixture-dep', 'package.json'), '{"name":"aify-fixture-dep","version":"1.0.0"}');
     put(path.join(from, 'bin', 'aify-env.mjs'), tell(label), 0o755);
     put(path.join(wrapper, 'package.json'), JSON.stringify({ name: 'aify-wrapper', version: '1.0.0', bin: { 'aify-wrapper-check': 'check.mjs', 'aify-wrapper-install': 'install.sh' } }));
     put(path.join(wrapper, 'check.mjs'), tell(`${label} check`), 0o755);
@@ -47,7 +50,7 @@ function host(t) {
     return { status, out: stdout + stderr };
   };
   return { top, home, env, root, commands, put, source, install,
-    record: () => readStackRecord({ env, home }), paths: path.join(commands, 'aify-commands.paths') };
+    record: () => readStackRecord({ env, home }), paths: path.join(commands, 'aify-commands.paths'), backup: () => fs.readdirSync(path.join(root, 'backup')).flatMap((time) => fs.readdirSync(path.join(root, 'backup', time))).sort() };
 }
 
 /** What a command prints, started as sh starts it, and as cmd.exe does with nothing of Git or Node on PATH. */
@@ -57,6 +60,24 @@ function outputs(file, ...args) {
   const cmd = windows && spawnSync('cmd.exe', ['/d', '/s', '/c', `""${file}.cmd" ${args.map((arg) => `"${arg}"`).join(' ')}"`], { env: { ...bare, PATH: path.join(process.env.SystemRoot, 'System32') }, encoding: 'utf8', windowsVerbatimArguments: true });
   return [sh, ...(cmd ? [cmd] : [])].map(({ status, stdout, stderr }) => { assert.equal(status, 0, stderr + stdout); return stdout; });
 }
+/** What `aify-env doctor` prints when it is found on PATH: the stack's commands first, then npm's folder. */
+function doctorOnPath(h) {
+  const npm = path.join(h.top, 'npm-global');
+  if (!fs.existsSync(npm)) {
+    h.put(path.join(npm, 'aify-env'), '#!/bin/sh\necho npm "$@"\n', 0o755);
+    if (windows) h.put(path.join(npm, 'aify-env.cmd'), '@echo npm %*\r\n');
+  }
+  const bare = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== 'PATH'));
+  const run = (program, args, more, options) => {
+    const { status, stdout, stderr } = spawnSync(program, args, { env: { ...bare, PATH: [h.commands, npm, more].join(path.delimiter) }, encoding: 'utf8', ...options });
+    assert.equal(status, 0, stderr + stdout);
+    return stdout.startsWith('npm doctor') ? 'npm' : JSON.parse(stdout).label;
+  };
+  const answers = [run(resolveExecutable('bash'), ['-c', 'aify-env doctor'], process.env.PATH)];
+  if (windows) answers.push(run('cmd.exe', ['/d', '/s', '/c', '"aify-env doctor"'], path.join(process.env.SystemRoot, 'System32'), { windowsVerbatimArguments: true }));
+  return answers;
+}
+
 const labels = (file) => outputs(file).map((text) => JSON.parse(text).label);
 
 test('the commands run from their own copies, through an update that is stopped at each step', async (t) => {
@@ -64,12 +85,17 @@ test('the commands run from their own copies, through an update that is stopped 
   const env = path.join(h.commands, 'aify-env');
   const packages = () => fs.readdirSync(path.join(h.root, 'packages'));
 
-  await t.test('a first install stopped before the paths file is finished by the next one', () => {
-    assert.equal(h.install(one, { end: { before: 'aify-commands.paths' } }).status, 9);
-    assert.equal(fs.existsSync(env), false);
+  await t.test("a first install stopped after any step leaves an aify-env that answers, npm's or the new one", () => {
+    const steps = [['Node', { after: process.versions.node }, 'npm'], ['the packages', { before: 'aify-commands.paths' }, 'npm'], ['the paths file', { after: 'aify-commands.paths' }, 'npm'],
+      ['the first command file', { after: 'aify-env' }, null], ['the commands', { before: 'stack.json' }, 'one'], ['the record', { after: 'stack.json' }, 'one']];
+    for (const [step, end, expected] of steps) {
+      const { status, out } = h.install(one, { end });
+      assert.equal(status, 9, `${step}: ${out}`);
+      if (step !== 'Node') assert.doesNotMatch(out, /copying Node/, 'the whole copy a stopped install made is used');
+      for (const answer of doctorOnPath(h)) assert.ok(expected ? answer === expected : ['npm', 'one'].includes(answer), `${step}: ${answer}`);
+    }
     const { status, out } = h.install(one);
     assert.equal(status, 0, out);
-    assert.doesNotMatch(out, /copying Node/, 'the whole copy the stopped install made is used');
   });
 
   await t.test('every command runs with the own Node, although the folder it came from is gone', () => {
@@ -78,6 +104,15 @@ test('the commands run from their own copies, through an update that is stopped 
     assert.ok(node.startsWith(h.root + path.sep));
     for (const text of outputs(env, 'a', 'b c')) assert.deepEqual(JSON.parse(text), { label: 'one', node, args: ['a', 'b c'] });
     assert.deepEqual(new Set(labels(path.join(h.commands, 'aify-wrapper-check'))), new Set(['one check']));
+    if (!windows) {
+      const link = path.join(h.home, 'elsewhere', 'env');
+      fs.mkdirSync(path.dirname(link));
+      fs.symlinkSync('../.local/bin/aify-env', link);
+      fs.symlinkSync('env', path.join(h.home, 'elsewhere', 'again'));
+      assert.throws(() => outputs(path.join(h.home, 'elsewhere', 'again')), /names no program for it/, 'a link with a name that is no command says so');
+      fs.renameSync(link, path.join(h.home, 'elsewhere', 'aify-env'));
+      assert.deepEqual(labels(path.join(h.home, 'elsewhere', 'aify-env')), ['one']);
+    }
     for (const text of outputs(path.join(h.commands, 'aify-wrapper-install'), 'b c')) assert.equal(text, 'one|install.sh|b c|');
   });
 
@@ -117,13 +152,32 @@ test('the commands run from their own copies, through an update that is stopped 
     assert.equal(fs.existsSync(path.join(h.root, 'install.lock')), false);
   });
 
-  await t.test('the same packages again install nothing, also when the own Node runs it', () => {
+  await t.test('the same packages again install nothing, also from the installed copy with its own Node', () => {
     const before = packages(), record = h.record();
-    const { status, out } = h.install(two, { node: record.node.path });
+    const { status, out } = h.install({ ...two, from: path.dirname(path.dirname(record.commands['aify-env'].script)) }, { node: record.node.path });
     assert.equal(status, 0, out);
     assert.doesNotMatch(out, /copying|installing/);
     assert.deepEqual(packages(), before);
     assert.deepEqual(h.record(), record);
+  });
+  await t.test('a folder that lost a dependency is not kept', () => {
+    const { npmPrefix, commands } = h.record(), dependency = (record) => path.join(path.dirname(path.dirname(record['aify-env'].script)), 'node_modules', 'aify-fixture-dep');
+    fs.rmSync(dependency(commands), { recursive: true });
+    const { status, out } = h.install(two);
+    assert.equal(status, 0, out);
+    assert.notEqual(h.record().npmPrefix, npmPrefix);
+    assert.ok(fs.existsSync(dependency(h.record().commands)));
+  });
+  await t.test('a dependency that npm passes over stops the install, by name, and the old commands stay', () => {
+    const three = h.source('three'), file = path.join(three.from, 'package.json'), before = packages(), record = h.record();
+    const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+    fs.writeFileSync(file, JSON.stringify({ ...manifest, optionalDependencies: { ...manifest.optionalDependencies, 'aify-not-to-be-had': '1.0.0' } }));
+    const { status, out } = h.install(three);
+    assert.equal(status, 78, out);
+    assert.match(out, /REFUSED npm did not install aify-not-to-be-had\. .*so nothing was changed/);
+    assert.deepEqual(packages(), before);
+    assert.deepEqual(h.record(), record);
+    assert.deepEqual(new Set(labels(env)), new Set(['two']));
   });
   await t.test('a command file that is missing is written again', () => {
     fs.rmSync(env);
@@ -155,7 +209,7 @@ test('the commands run from their own copies, through an update that is stopped 
   });
 });
 
-test("somebody else's files stop the install before it changes anything, all of them named", (t) => {
+test("somebody else's files stop the install, or are moved to a backup; and checkouts are named in place", (t) => {
   const h = host(t), packages = h.source('one');
   const foreign = ['aify-env', 'aify-wrapper-check', ...(windows ? ['aify-env.ps1', 'aify-env.exe'] : [])].map((name) => h.put(path.join(h.commands, name), 'mine'));
   h.put(h.paths, 'node=../../elsewhere/node\n');
@@ -166,6 +220,35 @@ test("somebody else's files stop the install before it changes anything, all of 
   assert.deepEqual(out.split('\n').filter((line) => line.startsWith('  ')).map((line) => line.trim()).sort(), [...foreign, h.paths].sort());
   for (const file of foreign) assert.equal(fs.readFileSync(file, 'utf8'), 'mine');
   assert.deepEqual(fs.readdirSync(h.root), []);
+  assert.match(out, /to move them to a backup folder, add --take-over-commands/);
+
+  // Taken over, they stay in use until their replacements are written.
+  assert.equal(h.install(packages, { takeOver: true, end: { before: 'aify-commands.paths' } }).status, 9);
+  for (const file of foreign) assert.equal(fs.readFileSync(file, 'utf8'), 'mine');
+  const taken = h.install(packages, { takeOver: true });
+  assert.equal(taken.status, 0, taken.out);
+  assert.deepEqual(h.backup(), [...foreign, h.paths].map((file) => path.basename(file)).sort());
+  for (const file of foreign) assert.ok(taken.out.includes(`moved ${file} to `), taken.out);
+  assert.equal(fs.readFileSync(path.join(h.commands, 'aify-other'), 'utf8'), 'not a name of ours');
+  assert.deepEqual(new Set(labels(path.join(h.commands, 'aify-env'))), new Set(['one']));
+
+  // The same home, now with checkouts named in place.
+  const digest = payloadDigest(packages.wrapper), linked = h.install(packages, { digest, link: true, linkWrapper: packages.wrapper });
+  assert.equal(linked.status, 0, linked.out);
+  const inPlace = h.record();
+  assert.equal(inPlace.npmPrefix, null);
+  assert.equal(inPlace.commands['aify-env'].script, path.join(packages.from, 'bin', 'aify-env.mjs'));
+  assert.equal(inPlace.commands['aify-wrapper-check'].script, path.join(packages.wrapper, 'check.mjs'));
+  assert.equal(h.install(packages, { digest }).status, 0);
+  assert.deepEqual(h.record(), inPlace, 'a checkout the record names stays linked without the flag');
+  fs.appendFileSync(path.join(packages.wrapper, 'check.mjs'), '// changed\n');
+  const changed = h.install(packages, { digest });
+  assert.equal(changed.status, 78, changed.out);
+  assert.match(changed.out, /is not the one this aify-env was tested with/);
+  assert.deepEqual(h.record(), inPlace);
+  const other = h.install(h.source('two'));
+  assert.equal(other.status, 0, other.out);
+  assert.notEqual(h.record().npmPrefix, null, 'an install from another folder puts in copies');
 });
 
 test('an aify-wrapper that is not the tested one is refused before anything is copied', (t) => {
@@ -179,7 +262,7 @@ test('an aify-wrapper that is not the tested one is refused before anything is c
 
 test('one install at a time: a running one is named, and one that has ended holds nobody up', (t) => {
   const h = host(t), lock = path.join(h.root, 'install.lock');
-  const packages = { from: path.join(h.top, 'nowhere'), wrapper: '' }; // so an install that gets past the lock ends at once
+  const packages = { from: path.join(h.top, 'nowhere'), wrapper: path.join(h.top, 'nowhere') }; // so an install that gets past the lock ends at once
   const birth = observedBirth(process.pid, new ProcessIdentityProbe().probeSync([process.pid]).get(process.pid));
   assert.ok(birth);
   const ended = spawnSync(process.execPath, ['-e', '']).pid;

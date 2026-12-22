@@ -177,8 +177,6 @@ function renderEnvironment(f, { render = true } = {}) {
 export const channelPolicyReadiness = () => { fs.appendFileSync(${JSON.stringify(path.join(f.home, 'policy-read'))}, 'read\\n');
   return {state:'ready', reason:'isolated fixture'}; };\n`);
   const env = f.prepareGuidedWrapper({ render, recordRender: render });
-  const modules = path.join(env.npm_config_prefix, ...(process.platform === 'win32' ? [] : ['lib']), 'node_modules');
-  writeFixtureOwner(path.join(modules, 'aify-env', 'bin', 'aify-env.mjs'));
   const runtime = path.join(f.home, 'runtime-stubs'); fs.mkdirSync(runtime);
   for (const name of ['claude', 'hermes']) {
     fs.writeFileSync(path.join(runtime, name), '#!/bin/sh\nexit 99\n', { mode: 0o755 });
