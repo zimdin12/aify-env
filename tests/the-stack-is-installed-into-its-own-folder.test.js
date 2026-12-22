@@ -40,6 +40,7 @@ function host(t) {
     put(path.join(from, 'package.json'), JSON.stringify({ name: 'aify-env', version: '1.0.0', bin: { 'aify-env': 'bin/aify-env.mjs' },
       optionalDependencies: { 'aify-fixture-dep': '1.0.0' }, bundleDependencies: ['aify-fixture-dep'], scripts: { postinstall: 'tar --version' } }));
     put(path.join(from, 'node_modules', 'aify-fixture-dep', 'package.json'), '{"name":"aify-fixture-dep","version":"1.0.0"}');
+    put(path.join(from, 'node_modules', 'aify-fixture-dep', 'index.js'), '');
     put(path.join(from, 'bin', 'aify-env.mjs'), tell(label), 0o755);
     put(path.join(wrapper, 'package.json'), JSON.stringify({ name: 'aify-wrapper', version: '1.0.0', bin: { 'aify-wrapper-check': 'check.mjs', 'aify-wrapper-install': 'install.sh' } }));
     put(path.join(wrapper, 'check.mjs'), tell(`${label} check`), 0o755);
@@ -312,6 +313,26 @@ test('a copy of Node whose npm does not run is refused and leaves nothing', (t) 
   assert.match(out, /the copy of Node .* could not be made: npm-cli\.js answered "npm does not support this Node"/);
   assert.deepEqual(fs.readdirSync(path.join(h.root, 'node')), []);
   assert.equal(fs.existsSync(path.join(h.root, 'packages')), false);
+});
+
+test('an npm that reports as npm 12 does, and wants git packages and install scripts allowed, installs the packages too', (t) => {
+  const h = host(t), packages = h.source('one');
+  const node = path.join(h.top, 'bare', path.basename(process.execPath)), other = path.join(h.top, 'other');
+  fs.mkdirSync(path.dirname(node));
+  try { fs.linkSync(fs.realpathSync(process.execPath), node); } catch { fs.copyFileSync(process.execPath, node); }
+  const real = path.join(npmFolder(fs.realpathSync(process.execPath), process.env), 'bin', 'npm-cli.js');
+  h.put(path.join(other, 'node_modules', 'npm', 'bin', 'npm-cli.js'), `
+const args = process.argv.slice(2);
+for (const allowed of ['--allow-git=all', '--allow-scripts=aify-fixture-dep']) if (args[0] === 'install' && !args.includes(allowed)) { console.error('blocked without ' + allowed); process.exit(1); }
+if (args[0] !== 'pack') return require(${JSON.stringify(real)});
+const { status, stdout } = require('child_process').spawnSync(process.execPath, [${JSON.stringify(real)}, ...args], { encoding: 'utf8' });
+console.log(JSON.stringify(Object.fromEntries(JSON.parse(stdout).map((each) => [each.name, each]))));
+process.exitCode = status;
+`);
+  h.put(path.join(other, 'npm'), '', 0o755);
+  const { status, out } = h.install(packages, { node, extra: { PATH: other + path.delimiter + process.env.PATH } });
+  assert.equal(status, 0, out);
+  assert.deepEqual(new Set(labels(path.join(h.commands, 'aify-env'))), new Set(['one']));
 });
 
 test('only a Node that the tests passed on is taken', () => {

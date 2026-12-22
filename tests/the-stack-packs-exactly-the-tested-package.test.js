@@ -45,7 +45,11 @@ test('a package without a usable command is refused by its file', (t) => {
 
 test('a dependency counts when it is beside the package or above it, and the aify-env inside aify-wrapper has its own', (t) => {
   const root = path.join(folder(t), 'node_modules', 'aify-wrapper');
-  const put = (at, manifest) => { fs.mkdirSync(at, { recursive: true }); fs.writeFileSync(path.join(at, 'package.json'), JSON.stringify(manifest)); };
+  const put = (at, manifest, code = '') => {
+    fs.mkdirSync(at, { recursive: true });
+    fs.writeFileSync(path.join(at, 'package.json'), JSON.stringify(manifest));
+    fs.writeFileSync(path.join(at, 'index.js'), code);
+  };
   const inner = path.join(root, 'node_modules', 'aify-env');
   put(root, { dependencies: { 'aify-env': '1' }, optionalDependencies: { beside: '1', above: '1' } });
   assert.deepEqual(missingDependencies(root).sort(), ['above', 'aify-env', 'beside']);
@@ -53,6 +57,8 @@ test('a dependency counts when it is beside the package or above it, and the aif
   put(path.join(root, 'node_modules', 'beside'), { dependencies: { 'its-own': '1' } });
   put(path.join(root, '..', 'above'), {});
   assert.deepEqual(missingDependencies(root), ['koffi'], 'what another package needs is that package\'s own matter');
+  put(path.join(root, 'node_modules', 'koffi'), {}, "require('./build/koffi.node');");
+  assert.deepEqual(missingDependencies(root), ['koffi'], 'it is there, and npm did not build it');
   put(path.join(root, 'node_modules', 'koffi'), {});
   assert.deepEqual(missingDependencies(root), []);
 });

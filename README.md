@@ -104,10 +104,11 @@ full reset it may never see. A running daemon picks this up only after `npm inst
 aify-env doctor
 ```
 
-Then run it:
+Then start it in the folder that holds your workspaces, and leave it running:
 
 ```bash
-node bin/aify-env.mjs
+cd /path/to/workspaces
+aify-env
 ```
 
 It listens on `127.0.0.1:8802`, LOOPBACK ONLY and deliberately: this runs programs on behalf of

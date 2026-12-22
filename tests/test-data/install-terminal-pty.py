@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import pty
 import select
+import shutil
 import signal
 import subprocess
 import sys
@@ -49,7 +50,18 @@ fs.appendFileSync(process.env.HOME+'/effects','connect\\n');
     env = {"PATH": str(home / ".local/bin") + ":/usr/bin:/bin", "HOME": str(home), "USERPROFILE": str(home),
            "TMPDIR": str(root / "tmp"), "AIFY_SERVICE_REGISTRY": str(home / "registry.json"), "TERM": "xterm",
            "npm_config_offline": "true", "AIFY_INSTALL_WRAPPER_SOURCE": str(wrapper)}
-    repo = Path(entry).resolve().parent.parent
+    # A copy of the checkout with stand-ins for its optional packages: the real ones are built for the system that
+    # started this test, which is Windows when this runs in WSL, and the install refuses a checkout it cannot load them from.
+    checkout, repo = Path(entry).resolve().parent.parent, root / "aify-env"
+    repo.mkdir()
+    shutil.copy(checkout / "package.json", repo)
+    for part in ["bin", "lib", "tests/fixtures"]:
+        shutil.copytree(checkout / part, repo / part)
+    entry = str(repo / "bin" / Path(entry).name)
+    for package in json.loads((repo / "package.json").read_text(encoding="utf-8"))["optionalDependencies"]:
+        (repo / "node_modules" / package).mkdir(parents=True)
+        write(repo / "node_modules" / package / "package.json", "{}")
+        write(repo / "node_modules" / package / "index.js", "")
     subprocess.run([node, "--input-type=module", "-e", """const [repo, home, wrapper] = process.argv.slice(1);
 const { prepareStack } = await import(new URL('tests/fixtures/prepared-stack.mjs', 'file://' + repo + '/'));
 prepareStack({ home, env: process.env, scripts: { 'aify-env': repo + '/bin/aify-env.mjs', 'aify-wrapper': wrapper + '/bin/aify-wrapper-connect.mjs' } });
