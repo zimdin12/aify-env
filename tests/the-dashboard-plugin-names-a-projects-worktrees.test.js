@@ -187,7 +187,7 @@ test("checkouts that do not fit are left out, and the events go all the same", (
 test("the real plugin sends a worktree's file with its checkout", { skip: prerequisite }, async (t) => {
   const { scratch, main, side } = layout(t);
   const file = join(side, "app", "a.txt");
-  const f = await fixture(t, { records: 1, filePath: () => file });
+  const f = await fixture(t, { records: 1, cwd: side, filePath: () => file });
   f.watchList({ hostKey: "fixture", fileActivityCheckouts: true, projects: [{ projectId: "p", name: "n", root: { fsNamespace: NAMESPACE, path: slashed(main) } }] });
   const { roots } = watchRootsFrom(JSON.stringify({ watchRoots: [scratch] }), PLATFORM);
   const plugin = f.plugin({ shared: { machineId: `${PLATFORM}:fixture`, watchRoots: async () => ({ roots, problems: [] }) } });

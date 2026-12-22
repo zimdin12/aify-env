@@ -43,7 +43,7 @@ export async function until(predicate, message, timeout = 1500) {
   while (!predicate() && Date.now() < end) await delay(5);
   assert.ok(predicate(), message);
 }
-export async function fixture(t, { records = 2, policy = {}, filePath = i => `file-${i}.txt` } = {}) {
+export async function fixture(t, { records = 2, policy = {}, cwd = 'C:/fixture/project', filePath = i => `file-${i}.txt` } = {}) {
   const wrapper = process.env.AIFY_WRAPPER_REPO;
   assert.ok(wrapper && path.isAbsolute(wrapper), 'explicit wrapper fixture checkout');
   const { ActivitySpool } = await import(pathToFileURL(path.join(wrapper, 'lib/activity-spool.mjs')));
@@ -57,7 +57,7 @@ export async function fixture(t, { records = 2, policy = {}, filePath = i => `fi
   save();
   const producer = (options = {}) => new ActivitySpool({ directory, ...policy, ...options });
   const events = Array.from({ length: records }, (_, i) => activityEvent({
-    input: { session_id: 'fixture-session', cwd: 'C:/fixture/project', tool_name: 'Read', tool_input: { file_path: filePath(i) } },
+    input: { session_id: 'fixture-session', cwd, tool_name: 'Read', tool_input: { file_path: filePath(i) } },
     identity: { machineId: 'win32:fixture', instanceId: 'fixture-instance', agentId: 'agent-1', incarnation: null },
     outcome: 'success', observedAt: Date.now(),
   }));
