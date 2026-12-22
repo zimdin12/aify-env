@@ -70,13 +70,13 @@ test('the approved producer delimiter preserves a torn tail and the consumer del
   assert.deepEqual(fs.readFileSync(file), raw, 'consumer ACK leaves producer recovery bytes intact');
 });
 
-test('cross-poll rollback is detected even when original append clocks still look young', { skip: prerequisite }, async t => {
+test('a reboot between two polls is detected even when the original append clocks still look young', { skip: prerequisite }, async t => {
   const f = await fixture(t, { records: 1 }); const lines = load(f);
   const at = { wallMs: 100000, uptimeMs: 50000 }; lines[0].appendedAt = at; write(f, lines);
   assert.equal(f.open({ clock: () => ({ wallMs: 105000, uptimeMs: 55000 }) }).read().records.length, 1, 'original append has a healthy elapsed-time control');
-  const rollback = f.open({ clock: () => ({ wallMs: 100001, uptimeMs: 50001 }) }).read();
-  assert.deepEqual(rollback.records, [], 'cross-poll rollback cannot restore younger sendability');
-  assert.equal(rollback.gaps[0]?.reason, 'clock');
+  const rebooted = f.open({ clock: () => ({ wallMs: 100001, uptimeMs: 50001 }) }).read();
+  assert.deepEqual(rebooted.records, [], 'a lower time since boot cannot restore younger sendability');
+  assert.equal(rebooted.gaps[0]?.reason, 'clock');
 });
 
 // Before trust, altered bytes are raw input; after trust, altered bytes must be identity loss.
@@ -148,10 +148,34 @@ test('the original per-line age policy cannot be renewed by a wider consumer set
   assert.deepEqual(reopened.gaps, expired.gaps, 'expired gap ID and body survive restart');
   assert.equal(reopened.token.segment.start, 0, 'no freshness or cursor renewal before gap ACK');
 });
+for (const [kind, now] of [
+  ['steps back 1 ms', { wallMs: 99999, uptimeMs: 50001 }],
+  ['steps back 90 s', { wallMs: 10000, uptimeMs: 50001 }],
+  ['jumps ahead of the time since boot', { wallMs: 103001, uptimeMs: 51000 }],
+  ['falls behind the time since boot', { wallMs: 101000, uptimeMs: 53001 }],
+]) {
+  test(`a wall clock that ${kind} loses no waiting event and changes none of it`, { skip: prerequisite }, async t => {
+    const f = await fixture(t, { records: 2 }); const lines = load(f);
+    for (const line of lines) line.appendedAt = { wallMs: 100000, uptimeMs: 50000 };
+    write(f, lines);
+    const before = f.open({ clock: () => ({ wallMs: 100000, uptimeMs: 50000 }) }).read();
+    assert.equal(before.records.length, 2, 'CONTROL: both events wait');
+    const after = f.open({ clock: () => now }).read();
+    assert.deepEqual(after.records, before.records);
+    assert.deepEqual(after.token, before.token, 'the same batch, generation and events');
+    assert.deepEqual(after.gaps, []);
+  });
+}
+test('a wall clock set back cannot send an event the time since boot says is too old, nor the other way round', { skip: prerequisite }, async t => {
+  for (const now of [{ wallMs: 1000, uptimeMs: 50000 + LIMITS.maxAgeMs }, { wallMs: 100000 + LIMITS.maxAgeMs, uptimeMs: 50001 }]) {
+    const f = await fixture(t, { records: 1 }); const lines = load(f); lines[0].appendedAt = { wallMs: 100000, uptimeMs: 50000 }; write(f, lines);
+    const read = f.open({ clock: () => now }).read();
+    assert.deepEqual(read.records, []);
+    assert.deepEqual(read.gaps.map(g => g.reason), ['expired']);
+  }
+});
 for (const [kind, at, now] of [
-  ['rollback', { wallMs: 100000, uptimeMs: 50000 }, { wallMs: 99999, uptimeMs: 50001 }],
   ['reboot', { wallMs: 100000, uptimeMs: 50000 }, { wallMs: 100001, uptimeMs: 100 }],
-  ['disagreement', { wallMs: 100000, uptimeMs: 50000 }, { wallMs: 103001, uptimeMs: 51000 }],
 ]) {
   test(`cross-poll ${kind} is durable unknown age, not newly fresh history`, { skip: prerequisite }, async t => {
     const f = await fixture(t, { records: 1 }); const lines = load(f); lines[0].appendedAt = at; write(f, lines);

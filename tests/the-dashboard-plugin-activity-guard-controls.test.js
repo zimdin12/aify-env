@@ -3,7 +3,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { activityDecision, activityBatch } from '../lib/plugins/aify-dashboard/activity-protocol.mjs';
@@ -110,7 +109,7 @@ for (const reason of ['expired', 'clock']) {
   test(`consumer ${reason} gaps replace unsendable events honestly`, { skip: prerequisite }, async t => {
     const f = await fixture(t, { records: 1, policy: reason === 'expired' ? { maxAgeMs: 100 } : {} });
     if (reason === 'expired') await delay(150);
-    else { f.open().read(); f.open({ clock: () => ({ wallMs: Date.now() - 5000, uptimeMs: Math.floor(os.uptime() * 1000) }) }).read(); }
+    else { f.open().read(); f.open({ clock: () => ({ wallMs: Date.now(), uptimeMs: 1 }) }).read(); } // a reboot
     const read = f.open().read(); assert.equal(read.gaps[0].reason, reason, 'actual spool owner produced gap');
     await f.pass(); assert.deepEqual(f.bodies[0].events, [], 'unsendable observations are not made young');
     assert.deepEqual(f.bodies[0].coverage.gaps, read.gaps);

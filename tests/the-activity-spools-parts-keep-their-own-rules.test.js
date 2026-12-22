@@ -16,7 +16,7 @@ new ProcessEffectTripwire();
 import "./_dashboard-host-functions.mjs";
 import { withOperationLock } from "../lib/plugins/aify-dashboard/host-functions.mjs";
 import { activityDeclared } from "../lib/plugins/aify-dashboard/activity-protocol.mjs";
-import { LIMITS, ageReason, continuousClock, fileIdentity, validClock, validPolicy, validWitness } from "../lib/plugins/aify-dashboard/activity-raw.mjs";
+import { LIMITS, ageReason, fileIdentity, sameBoot, validClock, validPolicy, validWitness } from "../lib/plugins/aify-dashboard/activity-raw.mjs";
 import { ActivityRetirement } from "../lib/plugins/aify-dashboard/activity-retirement.mjs";
 import { ActivityShipper } from "../lib/plugins/aify-dashboard/activity-shipper.mjs";
 import { activityDirectories, activityLaunchEnv, wrapperActivity } from "../lib/plugins/aify-dashboard/activity-source.mjs";
@@ -54,17 +54,21 @@ test("validPolicy and validClock: exact keys, whole non-negative numbers, and a 
   assert.equal(validClock({ wallMs: 1, uptimeMs: 5, zone: 0 }), false);
 });
 
-test("continuousClock and ageReason: both clocks forward and agreeing within 2s, and age is the larger of the two", () => {
+test("sameBoot and ageReason: only a lower time since boot is a reboot, and age is the larger of the two elapsed times", () => {
   const at = { wallMs: 10_000, uptimeMs: 5_000 };
-  assert.equal(continuousClock(at, { wallMs: 12_000, uptimeMs: 7_000 }), true);
-  assert.equal(continuousClock(at, { wallMs: 14_001, uptimeMs: 7_000 }), false, "wall and uptime disagree by over 2s");
-  assert.equal(continuousClock(at, { wallMs: 9_000, uptimeMs: 4_000 }), false, "both went back");
+  assert.equal(sameBoot(at, { wallMs: 12_000, uptimeMs: 7_000 }), true);
+  assert.equal(sameBoot(at, { wallMs: 14_001, uptimeMs: 7_000 }), true, "the wall clock ran ahead");
+  assert.equal(sameBoot(at, { wallMs: 1, uptimeMs: 5_000 }), true, "the wall clock was set back");
+  assert.equal(sameBoot(at, { wallMs: 12_000, uptimeMs: 4_999 }), false, "a lower time since boot");
+  assert.equal(sameBoot(at, { wallMs: 12_000, uptimeMs: Number.NaN }), false, "an unreadable clock is no evidence of one boot");
   const envelope = { appendedAt: at, policy: { maxAgeMs: 3_000 } };
   assert.equal(ageReason(envelope, { wallMs: 9_000, uptimeMs: 4_000 }, 10_000), "clock");
   assert.equal(ageReason(envelope, { wallMs: 12_000, uptimeMs: 7_000 }, 10_000), null);
   assert.equal(ageReason(envelope, { wallMs: 13_000, uptimeMs: 8_000 }, 10_000), "expired", "the envelope's own limit binds");
   assert.equal(ageReason(envelope, { wallMs: 12_000, uptimeMs: 7_000 }, 2_000), "expired", "the reader's limit binds");
-  assert.equal(ageReason(envelope, { wallMs: 13_000, uptimeMs: 7_000 }, 10_000), "expired", "the larger of the two ages counts");
+  assert.equal(ageReason(envelope, { wallMs: 13_000, uptimeMs: 7_000 }, 10_000), "expired", "the wall clock's age is the larger");
+  assert.equal(ageReason(envelope, { wallMs: 9_999, uptimeMs: 8_000 }, 10_000), "expired", "the time since boot's age is the larger");
+  assert.equal(ageReason(envelope, { wallMs: 9_999, uptimeMs: 5_001 }, 10_000), null, "a wall clock 1 ms back is not a gap");
 });
 
 test("fileIdentity and validWitness: identity is device, inode and birth; a witness must match its source exactly", () => {
