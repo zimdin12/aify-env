@@ -191,5 +191,6 @@ by name. A newer major version is added once aify-env's full suite has passed on
 | aify-env | `aify-env` |
 | aify-wrapper | `aify-wrapper-install` (bash), `aify-wrapper-check`, `aify-wrapper-connect`, `aify-herdr-pane`, `herdr-aify` |
 
-They come from each package's `bin` in its `package.json`, not from a second list. The agent launchers, hooks and MCP
-entries still use `node` from PATH. They change in a second step.
+They come from each package's `bin` in its `package.json`, not from a second list. The agent launchers take the `node` in
+`aify-commands.paths` too, and hand it to the agent's session as `AIFY_NODE`; aify-wrapper's `docs/contracts/harness-wrapper.md`
+says who uses it. Codex's hooks still use `node` from PATH. An MCP entry in the registry names the Node its service wrote there.

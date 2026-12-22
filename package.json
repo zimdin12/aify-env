@@ -17,8 +17,8 @@
     "VERSION",
     "README.md"
   ],
-  "aifyWrapper": "github:zimdin12/aify-wrapper#2cbd7c1b20b909ae6c95a9c2c8d3b4f767db368e",
-  "aifyWrapperPayload": "d4abc7879ba5484baa263a85cec2c7afe748fbc7e66f17173875d98e8dca1a6b",
+  "aifyWrapper": "github:zimdin12/aify-wrapper#f8199eeea5913f76edb28aacd4d261f36b7a197c",
+  "aifyWrapperPayload": "d4f9b2aac35ee369329b51694b5f4f129dfc16e10704acc647c8c4c44dcd9cf8",
   "scripts": {
     "test": "node tests/run-in-a-temp-root.mjs",
     "suite:linux": "node scripts/suite-linux/run.mjs"
