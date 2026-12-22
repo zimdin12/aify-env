@@ -70,6 +70,19 @@ test("a file in a worktree brings that worktree, and only that one; a file in th
   assert.deepEqual(watcher.checkoutsFor([]), []);
 });
 
+test("a project and a folder in it are one checkout however each is spelled", { skip: PLATFORM !== "win32" && "only Windows compares paths without regard to case and slash" }, async (t) => {
+  // The bug (review of 406fb3c): two spellings of one top counted as two checkouts, so none was named and nothing said so.
+  const { main, side } = layout(t);
+  const app = join(main, "app");
+  const otherDrive = (path) => (path[0] === path[0].toUpperCase() ? path[0].toLowerCase() : path[0].toUpperCase()) + path.slice(1);
+  for (const [what, folder] of [["the same", slashed(app)], ["backslashes", app], ["the drive in another case", otherDrive(slashed(app))]]) {
+    const places = (path) => ({ path, real: path === folder ? app : main, toplevel: main, gitDir: join(main, ".git"), commonDir: join(main, ".git") });
+    const listed = [slashed(main), folder];
+    assert.deepEqual(checkoutsFor([join(side, "a.txt")], listed.map(places), listed, { platform: PLATFORM }).map(({ root, sameAs }) => [slashed(root), sameAs]),
+      [[slashed(side), slashed(main)]], `${what}: named once, spelled as the first is registered`);
+  }
+});
+
 test("a repository outside the grant is not asked for its worktrees", async (t) => {
   const { scratch, add, side } = layout(t);
   const third = add(join(scratch, "third"));
@@ -182,4 +195,18 @@ test("the real plugin sends a worktree's file with its checkout", { skip: prereq
   try { await until(() => f.bodies.length === 1, "the batch is sent", 15_000); } finally { await plugin.stop(); }
   assert.deepEqual(said(f.bodies[0].checkouts), [[slashed(side), slashed(main)]]);
   assert.equal(slashed(f.bodies[0].events[0].path.canonical).toLowerCase(), slashed(file).toLowerCase(), "the file is still sent as itself");
+});
+
+test("activity waits for the first watch list, which says how a worktree's files are to be sent", { skip: prerequisite }, async (t) => {
+  // The bug (review of 406fb3c): with the list unread after a start, a waiting batch went without its checkouts, and the
+  // refusal of its files is final.
+  const f = await fixture(t);
+  f.watchList({ hostKey: "somebody-else", projects: [] });
+  const waiting = await f.pass();
+  assert.equal(f.bodies.length, 0);
+  assert.match(waiting.state().problems.join("\n"), /file activity: the watch list has not been read yet/);
+  f.watchList({ hostKey: "fixture", projects: [] });
+  await f.pass();
+  assert.equal(f.bodies.length, 1, "nothing was lost by waiting");
+  assert.equal(f.bodies[0].events.length, f.events.length);
 });
