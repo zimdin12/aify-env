@@ -19,9 +19,13 @@ its own. The command folder is `~/.local/bin`.
 | `<commands>/<name>`, `<commands>/<name>.cmd` | One command, for sh and for cmd (Windows only). Their bytes never change. |
 | `<commands>/aify-commands.paths` | Where the commands find Node and their scripts. An update replaces only this file. |
 
-An install puts in place the aify-env it runs from, and copies it whole. Nothing it writes names the folder it ran from, so
-that folder may be deleted afterwards. With `--link` a developer names a checkout in place instead. That is a **linked
-checkout**: its `script` lies outside `<root>`, a change to it changes what is running, and no installer replaces it.
+An install puts in place the aify-env it runs from. It packs it and installs the archive, because npm only links a folder.
+Nothing it writes names the folder it ran from, so that folder may be deleted once the install has ended.
+
+A developer can name a checkout in place instead: `--link` for the aify-env checkout the install runs in, and
+`--link-wrapper <folder>` for one of aify-wrapper. That is a **linked checkout**: its `script` lies outside `<root>`, and a
+change to it changes what is running. No installer replaces it. Once the record names a checkout, an install from it keeps
+it linked without the flag.
 
 ## `aify-commands.paths`
 
@@ -67,7 +71,8 @@ while it runs goes on in the middle of the new text.
 - `files` maps each file name in `commandsDir` to its SHA-256. `.cmd` files are there on Windows only.
 - `npmPrefix` is the `packages/<UTC time>/` folder in use, or null when both packages are linked checkouts.
 - `paths.sha256` is the hash of `aify-commands.paths`.
-- The install step, `aify-env-install.mjs`, is in the same folder as the `script` of `aify-env`.
+- The install step, `aify-env-install.mjs`, is in the same folder as the `script` of `aify-env`. The `package.json` with
+  its version is one folder above that.
 
 ## Reading
 
