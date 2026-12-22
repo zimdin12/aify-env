@@ -8,17 +8,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { guardedWrite } from "../lib/guarded-input.mjs";
 import { manifestForRuntime, promptIsEmpty, screenText } from "../lib/harness-screens/screen-rules.mjs";
-import { RunnerScreens } from "../lib/runner-screens.mjs";
-import { loadCheckpointFactory } from "../lib/screen-checkpoint.mjs";
+import { guardedInputOver, screenOf } from "./_guarded-screen.mjs";
 
 const COLS = 60;
+const SIZE = { cols: COLS, rows: 12 };
 const ESC = "\u001b";
 const NBSP = "\u00a0";
 const BORDER = `${ESC}[38;2;136;136;136m${"─".repeat(COLS)}${ESC}[0m`;
 const dim = (text) => `${ESC}[2m${text}${ESC}[22m`;
-const LIFETIME = "7f3c9e2a-0000-4000-8000-000000000001";
 const SUGGESTION = "add the second line";
 //: The input box's marker is on row 4 (counted from 1) and its input starts in column 3.
 const START = [4, 3];
@@ -48,16 +46,8 @@ const CASES = [
   ["an empty first line over a dim second one", `\r\n  ${dim(SUGGESTION)}`, [5, 3], false],
 ];
 
-/** What the host's own checkpoint reads after `bytes`. */
-async function screenOf(t, bytes) {
-  const checkpoint = (await loadCheckpointFactory())({ cols: COLS, rows: 12 });
-  t.after(() => checkpoint.dispose());
-  checkpoint.feed(bytes);
-  return checkpoint.text();
-}
-
 test("THE CHECKPOINT says which characters are dim and what stands before the cursor, counted in the row's own characters", async (t) => {
-  const seen = await screenOf(t, `${ESC}[H日本${dim("語 x")}y${ESC}[1;5H`);
+  const seen = await screenOf(t, SIZE, `${ESC}[H日本${dim("語 x")}y${ESC}[1;5H`);
   assert.equal(seen.rows[0], "日本語 xy");
   assert.equal(seen.dim[0], "  ddd", "the wide characters each count once, and the plain y is not dim");
   assert.deepEqual(seen.cursor, { row: 0, at: 2 }, "column 5 is after two wide characters");
@@ -66,29 +56,15 @@ test("THE CHECKPOINT says which characters are dim and what stands before the cu
 
 test("A GUARDED INPUT is written over an empty box or a suggestion, and over nothing a person typed or pasted", async (t) => {
   for (const [name, inner, at, allowed] of CASES) {
-    const seen = await screenOf(t, drawn(inner, at));
-    const timers = [];
-    const ready = [];
-    const writes = [];
-    const screens = new RunnerScreens({ timers: { now: () => 1_000, schedule: (fn) => { timers.push(fn); return fn; }, cancel: () => {} } });
-    screens.start({ handle: "p1", lifetime: LIFETIME, launcher: "/w/claude-aify",
-      fileText: ["#!/bin/bash", 'HARNESS_WRAPPER_VERSION="0.6.0"', ""].join("\n"), read: async () => seen });
-    screens.watch("p1", { onReady: () => ready.push(name) });
-    for (let i = 0; timers.length && i < 20; i += 1) await timers.shift()();
-    t.after(() => screens.end("p1"));
-
-    assert.deepEqual([screens.current("p1").state, screens.current("p1").rule], ["idle", "live_prompt_box"], `the control, ${name}: still Claude's prompt box, its word unchanged`);
-    const result = guardedWrite({ readiness: { edge: () => 0 },
-      stateHost: { inputFacts: () => ({ lifetime: LIFETIME, handle: "p1", turnClosed: true }) },
-      runner: { inputSight: (handle) => screens.inputSight(handle), write: (...sent) => { writes.push(sent); return { ok: true, written: true }; } } },
-    "p1", "/compact\r", "", { version: 1, agentId: "worker", lifetime: LIFETIME, require: "idle" });
-    assert.deepEqual([result.written, writes.length, ready.length], allowed ? [true, 1, 1] : [false, 0, 0], `${name}: ${JSON.stringify(result)}`);
+    const { sight, result, writes, ready } = await guardedInputOver(t, SIZE, drawn(inner, at));
+    assert.deepEqual([sight.state, sight.rule], ["idle", "live_prompt_box"], `the control, ${name}: still Claude's prompt box, its word unchanged`);
+    assert.deepEqual([result.written, writes, ready], allowed ? [true, 1, 1] : [false, 0, 0], `${name}: ${JSON.stringify(result)}`);
   }
 });
 
 test("WITHOUT BOTH FACTS a suggestion counts as typed text", async (t) => {
   const claude = manifestForRuntime("claude");
-  const { rows, dim: mask, cursor } = await screenOf(t, drawn(dim(SUGGESTION), START));
+  const { rows, dim: mask, cursor } = await screenOf(t, SIZE, drawn(dim(SUGGESTION), START));
   const empty = (facts) => promptIsEmpty(claude, "live_prompt_box", { screen: screenText(rows), ...facts });
   assert.equal(empty({ dim: mask, cursor }), true, "the control: both facts, and it is a suggestion");
   assert.equal(empty({ dim: mask }), false, "no cursor");
