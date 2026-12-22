@@ -14,8 +14,9 @@ import { DEFAULT_CONCURRENCY, suiteArgs } from './_suite-args.mjs';
 
 test('four files at once by default, the hang timeout kept, and the files last', () => {
   assert.equal(DEFAULT_CONCURRENCY, 4);
-  assert.deepEqual(suiteArgs(['tests/a.test.js', 'tests/b.test.js'], {}),
-    ['--test', '--test-timeout=600000', '--test-concurrency=4', 'tests/a.test.js', 'tests/b.test.js']);
+  assert.deepEqual(suiteArgs(['tests/a.test.js', 'tests/b.test.js'], {}, false),
+    ['--test', '--test-timeout=600000', '--test-concurrency=4', '--test-reporter=tap', 'tests/a.test.js', 'tests/b.test.js']);
+  assert.ok(suiteArgs([], {}, true).includes('--test-reporter=spec'), 'a person at a terminal gets the readable format');
   assert.ok(suiteArgs([], { AIFY_TEST_CONCURRENCY: '' }).includes('--test-concurrency=4'), 'an empty value is not the default');
   assert.ok(suiteArgs([], { AIFY_TEST_CONCURRENCY: '6' }).includes('--test-concurrency=6'), 'AIFY_TEST_CONCURRENCY was not read');
 });

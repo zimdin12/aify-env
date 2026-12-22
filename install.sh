@@ -77,7 +77,7 @@ say() { echo "[aify-env] $*"; }
 # something else.
 if ! node --version >/dev/null 2>&1; then
   echo "aify-env install: node is required and could not be run." >&2
-  echo "  Install Node 22.20 or later within 22, then run this again." >&2
+  echo "  Install Node 24.11 or later within 24, then run this again." >&2
   exit 1
 fi
 say "node $(node --version)"

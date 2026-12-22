@@ -315,8 +315,8 @@ test('a copy of Node whose npm does not run is refused and leaves nothing', (t) 
 });
 
 test('only a Node that the tests passed on is taken', () => {
-  for (const version of ['22.20.0', '22.21.1']) assert.equal(supportedNode(version), '');
-  for (const version of ['20.19.0', '22.19.9', '23.1.0', '24.0.0']) assert.match(supportedNode(version), /is not supported: use Node 22\.20 or later within 22/);
+  for (const version of ['22.20.0', '22.21.1', '24.11.0', '24.24.0', '26.13.0']) assert.equal(supportedNode(version), '');
+  for (const version of ['20.19.0', '22.19.9', '23.1.0', '24.10.0', '26.12.0', '28.0.0']) assert.match(supportedNode(version), /is not supported: use a later Node 22, 24, 26, at least 22\.20, 24\.11, 26\.13$/);
 });
 
 test('a value in the paths file is relative, absolute only on another drive, and refused when it is not ASCII', () => {

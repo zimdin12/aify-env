@@ -26,7 +26,7 @@ cd aify-env
 ./install.sh
 ```
 
-It needs Node 22.20 or later within 22, git, and on Windows Git for Windows. On Linux it also needs `python3`, `make` and
+It needs Node 22 (from 22.20), 24 (from 24.11) or 26 (from 26.13), git, and on Windows Git for Windows. On Linux it also needs `python3`, `make` and
 a C++ compiler, because node-pty is built there: `sudo apt install python3 build-essential`, or
 `sudo dnf install python3 make gcc-c++`. That build fails when the path of the home folder has a space or an `&`.
 
