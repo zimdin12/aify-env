@@ -94,7 +94,9 @@ test("past the limit, the rest are refused by name rather than dropped", () => {
 
 test("a malformed or misaddressed watch list is a failure, never an empty list", () => {
   const good = { hostKey: "h", projects: [{ projectId: "p", name: "n", root: { fsNamespace: "windows", path: "C:/x" } }] };
-  assert.deepEqual(parseWatchList(good, "h"), { ok: true, items: [{ projectId: "p", name: "n", namespace: "windows", path: "C:/x" }] });
+  assert.deepEqual(parseWatchList(good, "h"), { ok: true, items: [{ projectId: "p", name: "n", namespace: "windows", path: "C:/x" }], checkouts: false });
+  assert.equal(parseWatchList({ ...good, fileActivityCheckouts: true }, "h").checkouts, true);
+  assert.equal(parseWatchList({ ...good, fileActivityCheckouts: "yes" }, "h").checkouts, false, "only the word the contract gives");
   assert.equal(parseWatchList({ hostKey: "other", projects: [] }, "h").ok, false);
   assert.equal(parseWatchList({ hostKey: "h" }, "h").ok, false);
   assert.equal(parseWatchList(null, "h").ok, false);
