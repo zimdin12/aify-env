@@ -35,8 +35,10 @@ test('install.sh installs copies that outlive the clone, and says when only PATH
   fs.writeFileSync(path.join(clone, 'package.json'), JSON.stringify(manifest));
   // aify-wrapper with its own aify-env inside the package, so npm fetches nothing.
   await fs.promises.cp(f.wrapperRoot, wrapper, { recursive: true });
+  const rendering = ['install.sh', 'render.sh', 'VERSION', 'wrappers'];
+  for (const entry of rendering) await fs.promises.cp(path.join(process.env.AIFY_WRAPPER_REPO, entry), path.join(wrapper, entry), { recursive: true });
   const own = JSON.parse(fs.readFileSync(path.join(wrapper, 'package.json'), 'utf8')), inside = path.join(wrapper, 'node_modules', 'aify-env', 'package.json');
-  fs.writeFileSync(path.join(wrapper, 'package.json'), JSON.stringify({ ...own, files: ['lib/', 'bin/'], dependencies: { 'aify-env': '*' }, bundleDependencies: ['aify-env'],
+  fs.writeFileSync(path.join(wrapper, 'package.json'), JSON.stringify({ ...own, files: ['lib/', 'bin/', ...rendering], dependencies: { 'aify-env': '*' }, bundleDependencies: ['aify-env'],
     bin: { 'aify-wrapper-check': 'bin/aify-wrapper-check.mjs', 'aify-wrapper-connect': 'bin/aify-wrapper-connect.mjs' } }));
   const { optionalDependencies: left, ...insideManifest } = JSON.parse(fs.readFileSync(inside, 'utf8'));
   fs.writeFileSync(inside, JSON.stringify(insideManifest));
@@ -45,8 +47,11 @@ test('install.sh installs copies that outlive the clone, and says when only PATH
   const older = windows ? npmGlobal : path.join(npmGlobal, 'bin');
   fs.mkdirSync(older, { recursive: true });
   fs.writeFileSync(path.join(older, 'aify-env'), '#!/bin/sh\necho older\n', { mode: 0o755 });
+  const clients = path.join(f.home, 'clients');
+  fs.mkdirSync(clients);
+  for (const [name, text] of [['codex', '#!/bin/sh\nexit 99\n'], ['codex.cmd', '@exit /b 99\r\n']]) fs.writeFileSync(path.join(clients, name), text, { mode: 0o755 });
   const commands = path.join(f.home, '.local', 'bin'), before = fs.readdirSync(npmGlobal, { recursive: true });
-  const env = (...first) => ({ ...f.environment(), PATH: [...first, process.env.PATH].join(path.delimiter), npm_config_prefix: npmGlobal, npm_config_offline: 'true',
+  const env = (...first) => ({ ...f.environment(), PATH: [...first, clients, process.env.PATH].join(path.delimiter), npm_config_prefix: npmGlobal, npm_config_offline: 'true',
     npm_config_cache: path.join(f.home, 'npm-cache'), AIFY_INSTALL_WRAPPER_SOURCE: wrapper });
   const run = (program, args, options) => new Promise((resolve, reject) => { // the service answers in this process
     const child = spawn(program, args, { cwd: f.home, stdio: ['ignore', 'pipe', 'pipe'], ...options });
@@ -73,7 +78,7 @@ test('install.sh installs copies that outlive the clone, and says when only PATH
   const key = path.join(f.home, 'key');
   fs.writeFileSync(key, KEY);
   const connected = await run(record.node.path, [script, '--connect', `aify-comms=${f.endpoint}`, '--client', 'codex', '--secret', `aify-comms.credentialRef=${key}`, '--no-prompt'], { env: env(commands, older) });
-  t.diagnostic(connected.out);
+  assert.equal(connected.status, 0, connected.out);
   const entry = JSON.parse(fs.readFileSync(f.registry, 'utf8')).services['aify-comms'];
   assert.equal(entry.endpoint, f.endpoint, connected.out);
   assert.equal(typeof entry.credentialRef, 'string');
@@ -81,6 +86,19 @@ test('install.sh installs copies that outlive the clone, and says when only PATH
   for (const folder of [stackRoot(where), commands, path.dirname(f.registry), path.join(f.home, '.aify')]) {
     assert.deepEqual(filesNaming(folder, NAME), [], 'nothing that was installed names the folder it came from');
   }
+  // An update: another aify-wrapper, installed by the copy that is there. The launcher follows it.
+  const launcher = path.join(commands, 'codex-aify'), names = (prefix) => fs.readFileSync(launcher, 'utf8').includes(`/${path.basename(prefix)}/`);
+  assert.ok(names(record.npmPrefix), 'the launcher runs the installed aify-wrapper');
+  fs.appendFileSync(path.join(wrapper, 'wrappers', 'codex-aify.sh.in'), '\n# a later template\n');
+  const updated = await run(record.node.path, [script, '--packages-only'], { env: env(commands, older) });
+  assert.equal(updated.status, 0, updated.out);
+  assert.match(updated.out, /codex-aify was rendered again: moved from /);
+  const after = readStackRecord(where);
+  assert.notEqual(after.npmPrefix, record.npmPrefix);
+  assert.ok(names(after.npmPrefix) && !names(record.npmPrefix), 'and nothing in it names the old folder');
+  assert.match(fs.readFileSync(launcher, 'utf8'), /# a later template/);
+
   const doctor = spawnSync(record.node.path, [record.commands['aify-env'].script, 'doctor'], { env: env(commands), encoding: 'utf8' });
+  assert.match(doctor.stdout, new RegExp(`stack-unused .*packages/${path.basename(record.npmPrefix)}`), 'the old folder is listed');
   assert.match(doctor.stdout, /\bregistry\b[^]*passed/, doctor.stderr);
 });

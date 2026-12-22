@@ -133,7 +133,9 @@ the old record names still exists, so a reader of the old record finds working f
 3. Write `aify-commands.paths` to a temporary name, then rename it.
 4. Write the command files that are missing.
 5. Write `stack.json` to a temporary name, then rename it.
-6. Render again each launcher that names an older folder under `packages/`.
+6. Render again each launcher that names an older folder under `packages/`, with the new aify-wrapper's own function. A
+   launcher that somebody edited is left alone and named. One that cannot be rendered fails the install by name, and the
+   old launcher stays.
 
 **Nothing is installed over files in use.** A running aify-env and a running agent's hooks keep the folders they started
 with. On Windows a loaded native module cannot be replaced, so installing over it could stop halfway.
@@ -165,8 +167,8 @@ lines say that everything is installed and connected, and that only the PATH ste
 account that step is often just a new terminal. It never changes PATH itself. Exit 79 means nothing else: a run in which
 anything else failed or was refused exits 78, as before, and names the PATH step beside it.
 
-**Nothing deletes an old folder.** `aify-env doctor` lists each folder under `node/` and `packages/` that neither the record
-nor an installed launcher names, with its size, and says that a program started earlier may still use it.
+**Nothing deletes an old folder.** `aify-env doctor` lists each folder under `node/` and `packages/` that the record,
+an installed launcher and the service registry all leave out, with its size, and says that a program started earlier may still use it.
 
 ## First start and updates
 
@@ -179,8 +181,8 @@ The install step takes `--connect` with its services, or `--packages-only` to co
 options and changes nothing.
 
 Until there is a copy, the Node on PATH runs it, whichever version manager provides it. The install copies the Node that
-runs it. Supported is Node 22.20 or later within 22, and the install refuses any other version by name. A newer major
-version is added once aify-env's tests have passed on it.
+runs it. Supported are Node 22 from 22.20, Node 24 from 24.11 and Node 26 from 26.13. The install refuses any other version
+by name. A newer major version is added once aify-env's full suite has passed on it.
 
 ## Commands in v1
 

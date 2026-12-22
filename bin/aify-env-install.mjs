@@ -27,6 +27,7 @@ import { resolveSkillRoot, spawnRun } from "../lib/skill-roots.mjs";
 import { scriptBash } from "../lib/interpreter.mjs";
 import { pinnedWrapperPayload, wrapperInstallSource } from "../lib/wrapper-pin.mjs";
 import { StackInstall } from "../lib/stack-install.mjs";
+import { moveLaunchers } from "../lib/stack-launchers.mjs";
 import { pathProblem } from "../lib/stack-path.mjs";
 import { readStackRecord } from "../lib/stack-record.mjs";
 import { approvedInstaller, connectRecorded, envWithout, gitCheckout, installerSkillHandoff, packageAssets, registryKeyEnv, registryPath, runMarked, unapprovedArtifacts, wrapperModules } from "../lib/install-chain-host.mjs";
@@ -80,6 +81,7 @@ async function runChain(plan) {
       wrapper = await wrapperModules(wrapperRoot, { requireDrop: plan.drops.length > 0 });
       return wrapper.problem ? wrapper : true;
     },
+    moveLaunchers: () => moveLaunchers({ wrapperRoot, registry, dest: path.join(home, ".local", "bin"), env }),
     pathProblem: () => {
       const { commands, commandsDir } = readStackRecord({ env, home });
       return pathProblem({ commands: Object.keys(commands), commandsDir, env });

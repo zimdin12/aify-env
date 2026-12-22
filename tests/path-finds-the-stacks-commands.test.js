@@ -37,7 +37,7 @@ test('an install that did everything exits 79 for PATH alone, and 78 when anythi
     said.length = 0;
     const plan = parseChainArgs(args);
     assert.equal(plan.problem, '');
-    return (await new InstallChain(plan, { env: {}, say: (line) => said.push(line), ensurePackages: async () => true, pathProblem: () => step, ...io }).run()).exit;
+    return (await new InstallChain(plan, { env: {}, say: (line) => said.push(line), ensurePackages: async () => true, moveLaunchers: async () => [], pathProblem: () => step, ...io }).run()).exit;
   };
   assert.equal(EXIT_PATH, 79, "the number aify-comms' installer passes on");
   assert.equal(await run(['--packages-only']), EXIT_PATH);
@@ -55,6 +55,26 @@ test('an install that did everything exits 79 for PATH alone, and 78 when anythi
   assert.equal(said.at(-1), `Everything is installed and connected. Only PATH is missing: ${step}`);
   assert.equal(await run(connect, { ...services, connect: async () => ({ status: 1 }) }), 78);
   assert.equal(said.at(-1), `also: ${step}`);
+});
+
+test('launchers follow an update, and one that cannot be rendered is a failure that names it', async () => {
+  const run = async (moveLaunchers, args = ['--packages-only']) => {
+    const said = [];
+    const { exit } = await new InstallChain(parseChainArgs(args), { env: {}, say: (line) => said.push(line), ensurePackages: async () => true, pathProblem: () => '', moveLaunchers }).run();
+    return { exit, said: said.join('\n') };
+  };
+  const row = (state, detail = '') => ({ name: 'claude-aify', state, detail });
+  assert.deepEqual(await run(async () => [row('re-rendered')]), { exit: 0, said: 'claude-aify was rendered again\nchain: complete' });
+  assert.match((await run(async () => [row('re-rendered', 'moved from D:/old')])).said, /^claude-aify was rendered again: moved from D:\/old$/m);
+  const stale = await run(async () => [row('stale', 'somebody edited it')]);
+  assert.equal(stale.exit, 0, 'a launcher that is not ours to change is no failure');
+  assert.match(stale.said, /claude-aify is left as it is: somebody edited it/);
+  const failed = await run(async () => [row('failed', 'no template')]);
+  assert.equal(failed.exit, 78);
+  assert.match(failed.said, /claude-aify still uses the aify-wrapper it was rendered with: no template/);
+  const thrown = await run(async () => { throw new Error('gone'); });
+  assert.equal(thrown.exit, 78);
+  assert.match(thrown.said, /the agent launchers could not be rendered again: gone/);
 });
 
 test('the install step connects services or, when told to, nothing; alone it lists its options', () => {

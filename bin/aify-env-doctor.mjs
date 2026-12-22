@@ -34,6 +34,7 @@ import { collectHostChecks } from "../lib/host-checks.mjs";
 import { listHostProcesses } from "../lib/process-list.mjs";
 import { machineIdFor } from "../lib/advertise.mjs";
 import { hostIsWsl } from "../lib/host-wsl.mjs";
+import { stackChecks } from "../lib/stack-checks.mjs";
 import { credentialForTarget } from "../lib/credential-resolve.mjs";
 import { pluginCredential } from "../lib/plugin-bootstrap.mjs";
 
@@ -113,6 +114,7 @@ if (process.platform === 'win32') {
   const { leaseChecks } = await import('../lib/heavy-lease.mjs');
   checks.push(...leaseChecks());
 }
+checks.push(...stackChecks({ env: process.env, home: homedir(), registry: REGISTRY_PATH }));
 const result = summarise(checks);
 
 if (asJson) {
