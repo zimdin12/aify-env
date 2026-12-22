@@ -69,9 +69,11 @@ async function runChain(plan) {
     askTerminal: (question) => askTerminal(question, { windows }),
     unapproved: (name, url, approve) => unapprovedArtifacts(name, url, { ...wrapper, approve }),
     windows,
+    root: process.geteuid?.() === 0,
     policyReadiness: clients => wrapper.channelPolicyReadiness({ clients, env }),
+    // Its last line tells the reader to run the installer again as another user, which is wrong for root.
     preparePolicy: ({ file, args, elevate }) => spawnSync(elevate ? "sudo" : file,
-      elevate ? [file, ...args] : args, { env, stdio: "inherit" }).status,
+      elevate ? [file, ...args] : args, { env, stdio: ["inherit", elevate ? "inherit" : "ignore", "inherit"] }).status,
     ensurePackages: async () => {
       const { link, linkWrapper, takeOver } = plan;
       const digest = env.AIFY_INSTALL_WRAPPER_SOURCE ? null : pinnedWrapperPayload();
