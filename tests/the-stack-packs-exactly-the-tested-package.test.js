@@ -63,6 +63,13 @@ test('a dependency counts when it is beside the package or above it, and the aif
   assert.deepEqual(missingDependencies(root), []);
 });
 
+test('a clone allows the install script of each package that has one, which npm 12 asks for', () => {
+  const read = (file) => JSON.parse(fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
+  const scripted = Object.entries(read('package-lock.json').packages).filter(([, found]) => found.hasInstallScript).map(([at]) => at.replace(/^.*node_modules\//, ''));
+  assert.ok(scripted.includes('node-pty'));
+  assert.deepEqual(scripted.filter((name) => read('package.json').allowScripts[name] !== true), []);
+});
+
 test("aify-wrapper's pin is packed from exactly its commit, not from what the branch holds now", (t) => {
   const root = folder(t), source = path.join(root, 'repository');
   fs.mkdirSync(source);
