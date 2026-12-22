@@ -19,7 +19,7 @@ function recorded(record, status = 0) {
 }
 function chain({ rows = pending, noPrompt = true, missing = false, status = 0, producer } = {}) {
   const said = [], trace = [];
-  const io = { env: {}, say: line => said.push(line), ensurePackages: async () => true,
+  const io = { env: {}, say: line => said.push(line), ensurePackages: async (admit) => admit?.() ?? true,
     unapproved: async () => [], policyReadiness: () => ({ state: 'ready' }),
     approvedInstaller: async () => null,
     connect: async () => { trace.push('connect'); const report = { result: 'committed', service: 'aify-comms', installed, pending: rows };

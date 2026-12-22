@@ -25,7 +25,7 @@ function host({ present = [], connectExit = 0, env = {}, installer = { path: "/s
     askTerminal: async () => null,
     policyReadiness: () => ({ state: "ready", command: null, reason: "fixture ready" }),
     preparePolicy: async () => { throw new Error("unexpected preparation"); },
-    ensurePackages: async () => { calls.push(["ensurePackages"]); return packages; },
+    ensurePackages: async (admit) => { calls.push(["ensurePackages"]); return packages === true ? admit?.() ?? true : packages; },
     approvedInstaller: async (name) => { calls.push(["approvedInstaller", name]); return installer; },
     installerSkillHandoff: () => null,
     runInstaller: async (file, args, opts = {}) => { calls.push(["installer", file, ...args]); if (args[0] === "--assets-only") calls.push(["without", ...(opts.without ?? [])]); calls.push(["quiet", args[0], opts.quiet === true]); if (assetsWrite && args[0] === "--assets-only") registry.bytes = "R2"; return args[0] === "--assets-only" ? assetsExit : 0; },

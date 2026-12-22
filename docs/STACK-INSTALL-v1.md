@@ -130,6 +130,9 @@ the old record names still exists, so a reader of the old record finds working f
 2. Install the packages with the copy, into a new `packages/<UTC time>/`. When no package changes and the recorded folder
    still has every dependency they declare, keep it. npm reports success when an optional dependency could not be
    installed, so the install checks for each one, and stops with its name when one is missing.
+   **Then it asks everything that can be refused:** the approvals of the services' artifacts and Claude's channel policy.
+   After a no, or without anybody to ask, it stops here. The new folders stay: the printed commands run from them, and
+   the next install uses them instead of installing the same packages again.
 3. Write `aify-commands.paths` to a temporary name, then rename it.
 4. Write the command files that are missing.
 5. Write `stack.json` to a temporary name, then rename it.
@@ -144,7 +147,7 @@ with. On Windows a loaded native module cannot be replaced, so installing over i
 its launcher, so they change at the next launch. aify-comms renders its launchers and its Codex hook from the copy of
 aify-wrapper in its own bridge folder, which this install does not write.
 
-Stopped before step 3, the old commands work as before. Stopped after it, running the install again completes it. So
+Stopped before step 3, also by a no, the old commands work as before. Stopped after it, running the install again completes it. So
 two things count as ours although no record names them yet: a command file with exactly the bytes the install writes, and
 a paths file whose `node` is a copy under `<root>/node/`.
 

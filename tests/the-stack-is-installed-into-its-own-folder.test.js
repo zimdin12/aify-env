@@ -265,6 +265,37 @@ test("somebody else's files stop the install, or are moved to a backup; and chec
   assert.notEqual(h.record().npmPrefix, null, 'an install from another folder puts in copies');
 });
 
+test('a no changes no command, on a new PC and in an update, and the next install uses what is there', (t) => {
+  // The bug (#94): the commands were replaced first, and a no left them beside the old bridge and launchers.
+  const h = host(t), one = h.source('one'), two = h.source('two'), env = path.join(h.commands, 'aify-env');
+  const state = () => [h.commands, path.join(h.root, 'stack.json')].map((place) => (!fs.existsSync(place) ? null : fs.statSync(place).isFile() ? sha256(place) : fs.readdirSync(place).map((name) => [name, sha256(path.join(place, name))])));
+  const refuse = (packages, flags) => {
+    const before = state(), { status, out } = h.install(packages, { no: true, ...flags });
+    assert.equal(status, 0, out);
+    assert.match(out, /^ROOTS null$/m);
+    assert.deepEqual(state(), before);
+    const { node, envRoot, wrapperRoot } = JSON.parse(/^ASKED (.*)$/m.exec(out)[1]);
+    for (const file of [node, path.join(envRoot, 'bin', 'aify-env.mjs'), path.join(wrapperRoot, 'check.mjs')]) assert.ok(fs.existsSync(file) && file.startsWith(h.root + path.sep), `${file} is there to be run`);
+    return path.basename(path.resolve(envRoot, windows ? '../..' : '../../..'));
+  };
+  const accept = (packages, waiting, flags) => {
+    const { status, out } = h.install(packages, flags);
+    assert.equal(status, 0, out);
+    assert.doesNotMatch(out, /copying|installing/, 'nothing is installed a second time');
+    assert.equal(path.basename(h.record().npmPrefix), waiting);
+  };
+  h.put(env, 'mine');
+  accept(one, refuse(one, { takeOver: true }), { takeOver: true });
+  assert.deepEqual(h.backup(), ['aify-env']);
+  accept(two, refuse(two));
+  assert.deepEqual(new Set(labels(env)), new Set(['two']));
+
+  // A folder that a stopped install left was never whole, so it is not used.
+  const three = h.source('three');
+  assert.equal(h.install(three, { end: { before: 'aify-commands.paths' } }).status, 9);
+  assert.match(h.install(three).out, /installing/);
+});
+
 test('an aify-wrapper that is not the tested one is refused before anything is copied', (t) => {
   const h = host(t), packages = h.source('one');
   const { status, out } = h.install(packages, { digest: 'a'.repeat(64) });

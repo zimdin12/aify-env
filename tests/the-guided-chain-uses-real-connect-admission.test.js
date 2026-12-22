@@ -31,7 +31,7 @@ for (const mode of ['keyless', 'required-missing', 'required-wrong', 'required-v
     let refusal = '';
     const io = {
       env, windows: process.platform === 'win32', say: line => lines.push(line),
-      ensurePackages: async () => true, unapproved: async () => [], askTerminal: async () => { throw Error('unexpected consent'); },
+      ensurePackages: async (admit) => admit?.() ?? true, unapproved: async () => [], askTerminal: async () => { throw Error('unexpected consent'); },
       policyReadiness: clients => channelPolicyReadiness({ clients, env, read: () => { throw Error('Codex policy read'); } }),
       preparePolicy: async () => { throw Error('unexpected preparation'); },
       approvedInstaller: async () => null, packageAssets: async () => null,

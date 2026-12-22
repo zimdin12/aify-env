@@ -19,12 +19,13 @@ function host({ unapproved = [BRIDGE], answer = "y" } = {}) {
   const io = {
     env: {}, said: [],
     say(line) { this.said.push(line); },
+    entry: () => ["/stack/node", "/stack/aify-env-install.mjs"],
     askTerminal: async (question) => { asked.push(question); return answer; },
     unapproved: async (name, url, approve) => { calls.push(["unapproved", name, [...approve]]); return unapproved.filter((u) => !approve.includes(u.digest)); },
     policyReadiness: () => ({ state: "ready", command: null, reason: "fixture ready" }),
     preparePolicy: async () => { throw new Error("unexpected policy preparation"); },
     windows: false,
-    ensurePackages: async () => true,
+    ensurePackages: async (admit) => admit?.() ?? true,
     approvedInstaller: async (name, url, approve) => { calls.push(["approvedInstaller", [...approve]]); return { path: "/src/install.sh" }; },
     installerSkillHandoff: () => null,
     runInstaller: async () => 0,
@@ -60,15 +61,30 @@ test("anything but yes refuses the run, names the artifact, and connects nothing
   }
 });
 
+test("everything that can be refused is asked before a command is replaced", async () => {
+  // The bug (#94): a no came when the new commands were already in place.
+  const missing = () => ({ state: "needs-action", command: PREPARE, reason: "absent policy" });
+  for (const [answers, policy, replaced] of [[["n"], missing, false], [["y", "n"], missing, false], [["y"], undefined, true]]) {
+    const given = host();
+    if (policy) given.io.policyReadiness = policy;
+    given.io.askTerminal = async () => answers.shift();
+    given.io.ensurePackages = async (admit) => { const yes = await admit(); if (yes) given.calls.push(["replaced"]); return yes; };
+    const { exit, report } = await new InstallChain(plan(), given.io).run();
+    assert.equal(given.calls.some(([name]) => name === "replaced"), replaced);
+    assert.equal(exit, replaced ? EXIT_OK : EXIT_REFUSED);
+    assert.equal(report.problems.length, replaced ? 0 : 1, "the reason is told once");
+  }
+});
+
 test("--no-prompt refuses an unknown artifact before connect with one complete digest-bound command", async () => {
   const given = host();
   const { exit } = await new InstallChain(plan("--no-prompt"), given.io).run();
   assert.equal(exit, EXIT_REFUSED);
   assert.equal(given.asked.length, 0);
   assert.equal(given.calls.some(c => c[0] === "connect"), false);
-  const commands = given.io.said.join("\n").split("\n").filter(line => line.startsWith("'aify-env' 'install'"));
+  const commands = given.io.said.join("\n").split("\n").filter(line => line.startsWith("'/stack/node' '/stack/aify-env-install.mjs'"));
   assert.equal(commands.length, 1);
-  assert.equal(commands[0], "'aify-env' 'install' '--connect' 'aify-comms=http://comms.test:8800' '--client' 'claude' '--secret' 'aify-comms.credentialRef=/k' '--no-prompt' '--approve' 'D1'");
+  assert.equal(commands[0], "'/stack/node' '/stack/aify-env-install.mjs' '--connect' 'aify-comms=http://comms.test:8800' '--client' 'claude' '--secret' 'aify-comms.credentialRef=/k' '--no-prompt' '--approve' 'D1'");
 });
 
 test("with no terminal, an unknown artifact refuses before connect and prints the same runnable action", async () => {
@@ -77,7 +93,7 @@ test("with no terminal, an unknown artifact refuses before connect and prints th
   assert.equal(exit, EXIT_REFUSED);
   assert.equal(given.asked.length, 1);
   assert.equal(given.calls.some(c => c[0] === "connect"), false);
-  assert.equal(given.io.said.join("\n").split("\n").filter(line => line.startsWith("'aify-env' 'install'")).length, 1);
+  assert.equal(given.io.said.join("\n").split("\n").filter(line => line.startsWith("'/stack/node' '/stack/aify-env-install.mjs'")).length, 1);
 });
 
 const SKILLS = { id: "comms-skills", source: "zimdin12/aify-comms@cab3ab20", digest: "D2" };
@@ -99,7 +115,7 @@ test("nobody to ask: one refusal names every artifact of every service and the m
       "other: comms-skills from zimdin12/aify-comms@cab3ab20 is not approved (tuple D2)",
       "policy: absent policy", "first run:", "'sudo' '/usr/bin/node' '/wrapper/channel-install.mjs' 'prepare-policy' '--path' '/etc/policy.json'",
       "then, to approve what is listed above and install, run:"]);
-    assert.match(lines.at(-1), /^'aify-env' 'install' .*'--approve' 'D1' '--approve' 'D2'$/);
+    assert.match(lines.at(-1), /^'\/stack\/node' '\/stack\/aify-env-install\.mjs' .*'--approve' 'D1' '--approve' 'D2'$/);
     // The printed command, taken as typed, gets past the approvals.
     const again = parseChainArgs([...lines.at(-1).matchAll(/'([^']*)'/g)].map((word) => word[1]).slice(2));
     assert.deepEqual(again.approve, ["D1", "D2"]);

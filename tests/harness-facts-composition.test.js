@@ -50,7 +50,7 @@ for (const resident of [false, true]) {
     const rendered = [];
     const result = await new chain.InstallChain(parsed, { env: {}, say() {}, unapproved: async () => [],
       policyReadiness: () => ({ state: 'ready', command: null, reason: 'fixture policy' }),
-      ensurePackages: async () => true, approvedInstaller: async () => null, connect: async () => ({ status: 0 }),
+      ensurePackages: async (admit) => admit?.() ?? true, approvedInstaller: async () => null, connect: async () => ({ status: 0 }),
       packageAssets: async () => null, render: async client => { rendered.push(client); return 0; },
       registryHash: async () => 'unchanged', keyEnv: async () => [], cliPresent: () => true,
       runInstaller: async () => { throw Error('no real installer may run'); } }).run();
