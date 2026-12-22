@@ -16,7 +16,7 @@ function fake({ serves = true, socket = true } = {}) {
   };
   class WebSocketImpl {
     #listeners = {};
-    constructor(url) { this.url = url; setImmediate(() => this.#listeners[socket ? 'open' : 'error']?.()); }
+    constructor(url) { this.url = url; setImmediate(() => this.#listeners[socket === 'any' || (socket && url.endsWith(`token=${TOKEN}`)) ? 'open' : 'error']?.()); }
     addEventListener(name, listener) { this.#listeners[name] = listener; }
     close() {}
   }
@@ -33,6 +33,27 @@ test('NOT LIVE: nothing serving, an index whose socket refuses, or an index with
   assert.equal(await probeGateway({ port: PORT, ...fake({ socket: false }) }), null, 'the 2026-06-04 shape');
   const blank = { fetchImpl: async () => ({ ok: true, text: async () => '<html></html>' }), WebSocketImpl: fake().WebSocketImpl };
   assert.equal(await probeGateway({ port: PORT, ...blank }), null);
+});
+
+test('A PROGRAM THAT OPENS FOR ANY TOKEN IS NOT A GATEWAY, offered token or page token', async () => {
+  assert.equal(await probeGateway({ port: PORT, token: TOKEN, ...fake({ socket: 'any' }) }), null);
+  assert.equal(await probeGateway({ port: PORT, ...fake({ socket: 'any' }) }), null);
+});
+
+test('AN OFFERED TOKEN IS PROVEN BY THE SOCKET ALONE: hermes 1.0.8 serves a page without one', async () => {
+  // As hermes 1.0.8 does: the page carries no token, and /api/ws opens for the token it was started with, only.
+  const asked = [];
+  class Socket {
+    #listeners = {};
+    constructor(url) { asked.push(url); setImmediate(() => this.#listeners[new URL(url).searchParams.get('token') === TOKEN ? 'open' : 'error']?.()); }
+    addEventListener(name, listener) { this.#listeners[name] = listener; }
+    close() {}
+  }
+  const io = { fetchImpl: async () => { throw new Error('the page was read, though the token was offered'); }, WebSocketImpl: Socket };
+  assert.deepEqual(await probeGateway({ port: PORT, token: TOKEN, ...io }),
+    { port: PORT, token: TOKEN, wsUrl: `ws://127.0.0.1:${PORT}/api/ws?token=${TOKEN}` });
+  assert.equal(await probeGateway({ port: PORT, token: 'another', ...io }), null, 'a gateway started with another token is not this one');
+  assert.equal(asked.length, 3, 'CONTROL: the socket was asked with the token, a wrong one, and the other token');
 });
 
 test('A GATEWAY THAT ACCEPTS AND NEVER ANSWERS is not live, and the probe says so within its bound', async (t) => {

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { AgentGateways } from '../lib/agent-gateways.mjs';
 import { AgentStateHost } from '../lib/agent-state-host.mjs';
-import { NOT_ENDED } from '../lib/hermes-gateway-book.mjs';
+import { HermesGatewayBook, NOT_ENDED } from '../lib/hermes-gateway-book.mjs';
 import { NO_FREE_PORT } from '../lib/hermes-gateway-ports.mjs';
 import { handleRequest } from '../lib/protocol.mjs';
 
@@ -57,6 +57,26 @@ test('A LIVE GATEWAY IS HANDED BACK AT PREPARE, so the launcher starts nothing',
   const f = fixture(t, { book: { prepare: async () => ({ port: 9000, live: LIVE }) } });
   const answer = await f.ask({ instance: 'default', lifetime: L1, action: 'prepare' });
   assert.deepEqual(answer.body, { agentId: 'hermes-agent', ok: true, port: 9000, live: true, wsUrl: LIVE.wsUrl, token: LIVE.token });
+});
+
+test('A RECOVERY\'S TOKEN REACHES THE GATEWAY\'S SOCKET, and the live gateway is handed back even where the OS says nothing', async (t) => {
+  // The real book, whose gateway opens only for the token it was started with. Linux answers no process question here.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'aify-gw-token-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const book = new HermesGatewayBook({ aifyHome: home, isFree: async () => true, processes: async () => new Map(),
+    kill: async () => { throw new Error('nothing is killed here'); },
+    probe: async ({ port, token }) => (token === 'its-own_token' ? { ...LIVE, port, token } : null) });
+  const f = fixture(t, { book: { prepare: (args) => book.prepare(args), register: (args) => book.register(args) } });
+  const prepare = (extra) => f.ask({ instance: 'default', lifetime: L1, action: 'prepare', ...extra });
+  const first = await prepare();
+  assert.equal((await f.ask({ instance: 'default', lifetime: L1, action: 'register', port: first.body.port, pid: 77 })).status, 200);
+  const again = await prepare({ token: 'its-own_token' });
+  assert.deepEqual([again.body.live, again.body.token, again.body.port], [true, 'its-own_token', first.body.port]);
+  assert.equal((await prepare({ token: 'another' })).body.live, false, 'a gateway that refuses the token is not this one');
+  for (const token of ['', 'two words', 'a&b=c', 7, null]) {
+    const refused = await prepare({ token });
+    assert.deepEqual([refused.status, refused.body.reason], [400, 'malformed-request'], JSON.stringify(token));
+  }
 });
 
 test('ANY OTHER LIFETIME, INSTANCE, AGENT OR ACTION IS REFUSED, and the book is never asked', async (t) => {
