@@ -7,7 +7,8 @@ own commands. **aify-env's install is the only writer** of everything below. aif
 
 ## Files
 
-The root is `%LOCALAPPDATA%\aify` on Windows and `${XDG_DATA_HOME:-$HOME/.local/share}/aify` elsewhere. WSL is a host of
+The root is `%LOCALAPPDATA%\aify` on Windows and `${XDG_DATA_HOME:-$HOME/.local/share}/aify` elsewhere. A value that is not
+an absolute path is ignored, and the usual folder is used: `AppData\Local` or `.local/share` in the home folder. WSL is a host of
 its own. The command folder is `~/.local/bin`.
 
 | Path | What it is |
@@ -67,7 +68,7 @@ while it runs goes on in the middle of the new text.
 ```
 
 - UTF-8 without a byte order mark. Every key above is required, and no other key is allowed.
-- A command name has only lowercase letters, digits and hyphens. `type` is `node` or `bash`.
+- A command name has only lowercase letters, digits and hyphens, and does not start with a hyphen. `type` is `node` or `bash`.
 - Every path is absolute for its system, and a hash is 64 lowercase hex digits.
 - `files` maps each file name in `commandsDir` to its SHA-256. `.cmd` files are there on Windows only.
 - `npmPrefix` is the `packages/<UTC time>/` folder in use, or null when both packages are linked checkouts.

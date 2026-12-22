@@ -32,11 +32,12 @@ const working = ({ name, endpoint }) => ({ name, endpoint, start: async () => {}
 /** Each way a plugin fails, by the stage the list names. */
 const BREAKS = {
   build: () => { throw new Error("fixture: broken"); },
-  interface: (service) => ({ ...working(service), interface: PLUGIN_INTERFACE + 1 }),
+  // One written for the interface before this one: what a plugin installed earlier looks like after aify-env is updated.
+  interface: (service) => ({ ...working(service), interface: PLUGIN_INTERFACE - 1 }),
   start: (service) => ({ ...working(service), start: async () => { throw new Error("fixture: broken"); } }),
 };
 const REASON = { build: "fixture: broken", start: "fixture: broken",
-  interface: `plugin "aify-bad" asks for plugin interface ${PLUGIN_INTERFACE + 1}; this aify-env offers ${PLUGIN_INTERFACE}` };
+  interface: `plugin "aify-bad" asks for plugin interface ${PLUGIN_INTERFACE - 1}; this aify-env offers ${PLUGIN_INTERFACE}` };
 
 /** The host's own builder with BAD's factory replaced: the loop, its isolation and its answer are the real ones. */
 function builder(makeBad) {

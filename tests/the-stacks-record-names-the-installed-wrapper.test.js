@@ -18,7 +18,7 @@ const EXAMPLES = JSON.parse(fs.readFileSync(new URL('../docs/stack-install-v1-ex
 const HASH = 'a'.repeat(64);
 
 test('every example the three repositories share gets its verdict', () => {
-  assert.ok(EXAMPLES.length >= 29);
+  assert.ok(EXAMPLES.length >= 34);
   for (const { name, platform, verdict, text } of EXAMPLES) {
     const system = platform === 'win32' ? 'win32' : 'linux';
     if (verdict === 'read') assert.deepEqual(parseStackRecord(text, system), JSON.parse(text), name);
@@ -34,6 +34,10 @@ test('a refusal says what is wrong', () => {
   assert.match(why('an unknown key inside node'), /^node must have exactly: version, path, sha256$/);
   assert.equal(why('a command name with a path in it'), '"../aify-env" is not a command name');
   assert.match(why('a relative npmPrefix'), /^npmPrefix must be an absolute path$/);
+  assert.equal(why('a command name that starts with a hyphen'), '"-aify-env" is not a command name');
+  assert.equal(why('a command name with a capital letter'), '"Aify-env" is not a command name');
+  assert.throws(() => parseStackRecord('{"version":2,"other":{}}', 'linux'), /^Error: version 2 is not 1$/, 'a later version is named as that');
+  assert.match(why('no version'), /^the record must have exactly: version, /);
   // Two fields no shared example gets wrong.
   const good = EXAMPLES.find((row) => row.name === 'one command only');
   const without = (change) => { const record = JSON.parse(good.text); change(record); return () => parseStackRecord(JSON.stringify(record), 'linux'); };
