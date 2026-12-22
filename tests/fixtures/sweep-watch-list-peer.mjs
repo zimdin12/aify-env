@@ -7,6 +7,7 @@ import { isIP } from "node:net";
 import { dirname, join } from "node:path";
 import { machineIdFor } from "../../lib/client/machine-id.mjs";
 import { hostIsWsl } from "../../lib/host-wsl.mjs";
+import "../_dashboard-host-functions.mjs";
 import { readWslLocation } from "../../lib/plugins/aify-dashboard/wsl-location.mjs";
 
 const URL_VAR = "AIFY_TEST_WATCH_LIST_SCRATCH";

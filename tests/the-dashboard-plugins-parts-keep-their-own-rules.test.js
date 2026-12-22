@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import "./_dashboard-host-functions.mjs";
 import { PLATFORM_OF } from "../lib/plugins/aify-dashboard/locations.mjs";
 import { CONFIG_KEY, RUN_EVERY_MS, SCRIPT, checkoutOf, servableNow } from "../lib/plugins/aify-dashboard/provider-runner.mjs";
 import { BATCH_SIZE, RangeReporter } from "../lib/plugins/aify-dashboard/range-reporter.mjs";

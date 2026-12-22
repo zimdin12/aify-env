@@ -9,6 +9,7 @@ import { linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import "./_dashboard-host-functions.mjs";
 import { GitReader } from "../lib/plugins/aify-dashboard/git-reader.mjs";
 import { HeadWatcher } from "../lib/plugins/aify-dashboard/head-watcher.mjs";
 import { grantedRoots, watchRootsFrom } from "../lib/watch-roots.mjs";

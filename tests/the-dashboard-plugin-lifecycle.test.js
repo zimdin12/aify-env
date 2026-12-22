@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { claimingCheck } from "../lib/environment-checks.mjs";
 import { STATE } from "../lib/health.mjs";
 import { pluginProblemsCheck } from "../lib/plugin-problems-check.mjs";
+import "./_dashboard-host-functions.mjs";
 import { DEDICATED_DECLINE, createDashboardPlugin } from "../lib/plugins/aify-dashboard/index.mjs";
 import { LIST_EVERY_MS } from "../lib/plugins/aify-dashboard/head-watcher.mjs";
 import { pluginsForServices, servicesWithPlugins } from "../lib/plugins/index.mjs";

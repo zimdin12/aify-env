@@ -2,6 +2,7 @@
 import { PassThrough } from 'node:stream';
 import { createInterface } from 'node:readline';
 import { realpathSync } from 'node:fs';
+import '../_dashboard-host-functions.mjs';
 import { HeadWatcher } from '../../lib/plugins/aify-dashboard/head-watcher.mjs';
 
 // The watcher serves only Windows locations. POSIX provider tests start at its judged-folder output;

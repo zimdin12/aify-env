@@ -10,6 +10,7 @@ import { Runner } from '../lib/runner.mjs';
 import { STOP_EXIT_WAIT_MS } from '../lib/kill-tree.mjs';
 import { createReaper } from '../lib/reaper.mjs';
 import { endOwnedChildTree, heldKill } from 'aify-env/plugin-ports';
+import './_dashboard-host-functions.mjs';
 import { killTree as providerEnd, runChild } from '../lib/plugins/aify-dashboard/provider-child.mjs';
 
 // Every decision/mutant test in this process has a last-line tripwire, even if an injection is accidentally bypassed.

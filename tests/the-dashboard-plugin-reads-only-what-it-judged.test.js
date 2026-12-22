@@ -12,6 +12,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmdirSync, rmSync, symlinkSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import "./_dashboard-host-functions.mjs";
 import { headFingerprint } from "../lib/plugins/aify-dashboard/fingerprint.mjs";
 import { GitReader } from "../lib/plugins/aify-dashboard/git-reader.mjs";
 import { HeadWatcher } from "../lib/plugins/aify-dashboard/head-watcher.mjs";

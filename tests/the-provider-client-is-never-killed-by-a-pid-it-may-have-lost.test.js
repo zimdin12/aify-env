@@ -15,6 +15,7 @@ import { ProcessEffectTripwire } from './fixtures/no-process-effects.mjs';
 
 import { heldKill, PosixProcessGroup } from '../lib/plugins/ports.mjs';
 import { powershellPath } from '../lib/held-process-tree.mjs';
+import "./_dashboard-host-functions.mjs";
 import { killTree, runChild } from "../lib/plugins/aify-dashboard/provider-child.mjs";
 
 new ProcessEffectTripwire();

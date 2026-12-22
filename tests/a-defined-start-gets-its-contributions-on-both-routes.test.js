@@ -22,6 +22,7 @@ import { LifecycleLaunch } from "../lib/plugins/aify-comms/lifecycle-launch.mjs"
 import { LifecycleSync } from "../lib/plugins/aify-comms/lifecycle-sync.mjs";
 import { createOutputSender } from "../lib/plugins/aify-comms/output-sender.mjs";
 import { createHandleBook, runOneControl } from "../lib/plugins/aify-comms/terminal-controls.mjs";
+import "./_dashboard-host-functions.mjs";
 import { createDashboardPlugin } from "../lib/plugins/aify-dashboard/index.mjs";
 import { Runner } from "../lib/runner.mjs";
 import { PluginHost, PluginProcesses, ServicePlugins } from "../lib/service-plugins.mjs";

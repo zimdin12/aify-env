@@ -1,6 +1,7 @@
 // Real checkpoint writer. Hooks only delay after real filesystem operations.
 import fs from 'node:fs';
 import path from 'node:path';
+import '../_dashboard-host-functions.mjs';
 import { ActivityState } from '../../lib/plugins/aify-dashboard/activity-state.mjs';
 const [raw, endpoint, box, who, mode] = process.argv.slice(2);
 const storage = new ActivityState({ directory: raw, endpoint });

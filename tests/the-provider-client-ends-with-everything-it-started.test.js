@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { tmpdir } from "node:os";
 import { basename, join, resolve, sep } from "node:path";
 
+import "./_dashboard-host-functions.mjs";
 import { childEnv, killTree, runChild } from "../lib/plugins/aify-dashboard/provider-child.mjs";
 import { KnownWindowsTree } from "./test-data/owned-windows-tree.mjs";
 

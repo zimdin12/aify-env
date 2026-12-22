@@ -8,6 +8,7 @@ import { copyFileSync, linkSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import "./_dashboard-host-functions.mjs";
 import { GitReader, READ_ONLY_VERBS, TREE_MAX_BYTES, TREE_TIMEOUT_MS, gitOnPath } from "../lib/plugins/aify-dashboard/git-reader.mjs";
 
 /** An execFile that records each call and answers when the test says so. */

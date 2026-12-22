@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import '../_dashboard-host-functions.mjs';
 import { ActivityConsumer } from '../../lib/plugins/aify-dashboard/activity-consumer.mjs';
 import { ProcessIdentityProbe } from '../../lib/process-identity.mjs';
 const inputBytes = fs.readFileSync(process.argv[2]), input = JSON.parse(inputBytes);

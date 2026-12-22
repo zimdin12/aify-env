@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import "./_dashboard-host-functions.mjs";
 import { DashboardApi } from "../lib/plugins/aify-dashboard/dashboard-api.mjs";
 import { HeadWatcher } from "../lib/plugins/aify-dashboard/head-watcher.mjs";
 import { isWslReporter, platformOfNamespace } from "../lib/plugins/aify-dashboard/locations.mjs";

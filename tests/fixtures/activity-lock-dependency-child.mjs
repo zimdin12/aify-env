@@ -10,6 +10,7 @@ Module._load = function(name, ...args) {
 };
 let storage;
 try {
+  await import('../_dashboard-host-functions.mjs');
   await import('../../lib/plugins/aify-dashboard/index.mjs');
   const { ActivityState } = await import('../../lib/plugins/aify-dashboard/activity-state.mjs');
   storage = new ActivityState({ directory: raw, endpoint });

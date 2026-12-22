@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import "./_dashboard-host-functions.mjs";
 import { escapeOf, realPlaces, realRoots } from "../lib/plugins/aify-dashboard/grant-check.mjs";
 
 test("a place that cannot be resolved is refused, never taken as inside", () => {

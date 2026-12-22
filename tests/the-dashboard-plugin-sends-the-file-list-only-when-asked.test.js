@@ -10,6 +10,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import "./_dashboard-host-functions.mjs";
 import { DashboardApi, DashboardApiError } from "../lib/plugins/aify-dashboard/dashboard-api.mjs";
 import { decodeTree, FileListSender, MAX_LIST_FILES, MAX_PAGE_BYTES, MAX_PAGE_FILES, pagesOf } from "../lib/plugins/aify-dashboard/file-list.mjs";
 import { GitReader, GitReadError } from "../lib/plugins/aify-dashboard/git-reader.mjs";

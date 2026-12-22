@@ -13,6 +13,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import "./_dashboard-host-functions.mjs";
 import { DashboardApi } from "../lib/plugins/aify-dashboard/dashboard-api.mjs";
 import { GitReader } from "../lib/plugins/aify-dashboard/git-reader.mjs";
 import { HeadWatcher, LIST_EVERY_MS, TICK_MS } from "../lib/plugins/aify-dashboard/head-watcher.mjs";

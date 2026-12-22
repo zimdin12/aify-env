@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import "./_dashboard-host-functions.mjs";
 import { createDashboardPlugin } from "../lib/plugins/aify-dashboard/index.mjs";
 import { CleanupWarnings } from "../lib/plugins/aify-dashboard/provider-runner.mjs";
 import { DIRTY_WAIT_MAX_MS, SWEEP_SCRIPT, SweepRunner, sweepOutcomeOf } from "../lib/plugins/aify-dashboard/sweep-runner.mjs";

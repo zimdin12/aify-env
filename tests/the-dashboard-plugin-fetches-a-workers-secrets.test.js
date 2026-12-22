@@ -9,6 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 
+import "./_dashboard-host-functions.mjs";
 import { createDashboardPlugin } from "../lib/plugins/aify-dashboard/index.mjs";
 import { Runner } from "../lib/runner.mjs";
 import { PluginHost, PluginProcesses, ServicePlugins } from "../lib/service-plugins.mjs";

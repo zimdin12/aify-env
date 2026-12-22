@@ -8,6 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 
+import "./_dashboard-host-functions.mjs";
 import { DashboardApi, DashboardApiError } from "../lib/plugins/aify-dashboard/dashboard-api.mjs";
 
 async function listen(handler) {

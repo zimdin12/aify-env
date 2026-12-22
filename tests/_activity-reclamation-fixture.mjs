@@ -9,6 +9,7 @@ import { fixture, until } from './_activity-fixture.mjs';
 import { AgentStateHost } from '../lib/agent-state-host.mjs';
 import { createAgentLifecyclePorts } from '../lib/daemon-agent-lifecycle.mjs';
 import { ProcessIdentityProbe } from '../lib/process-identity.mjs';
+import './_dashboard-host-functions.mjs';
 import { sourceName } from '../lib/plugins/aify-dashboard/activity-raw.mjs';
 export const receipt = r => ({ committed: true, eventIds: r.token.eventIds, gapIds: r.token.gapIds });
 export const commit = (c, r) => { assert.ok(r.token, 'a real batch exists'); assert.equal(c.ack(r.token, receipt(r)).ok, true); };

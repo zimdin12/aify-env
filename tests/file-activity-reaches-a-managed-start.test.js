@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 
+import "./_dashboard-host-functions.mjs";
 import { activityContributor } from "../lib/plugins/aify-dashboard/activity-contributor.mjs";
 import { createDashboardPlugin } from "../lib/plugins/aify-dashboard/index.mjs";
 import { spawnEnvFor } from "../lib/plugins/aify-comms/spawn-env.mjs";

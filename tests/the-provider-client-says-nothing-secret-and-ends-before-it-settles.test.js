@@ -19,6 +19,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter, getEventListeners } from "node:events";
 
+import "./_dashboard-host-functions.mjs";
 import { KEPT_ERROR_CHARS, RAW_ERROR_CHARS, killTree, runChild } from "../lib/plugins/aify-dashboard/provider-child.mjs";
 
 const KEY = "0123456789abcdef".repeat(4);

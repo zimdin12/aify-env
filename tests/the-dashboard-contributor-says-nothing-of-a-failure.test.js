@@ -18,6 +18,7 @@ import { DefinitionStore } from "../lib/agent-definitions.mjs";
 import { CommsApi } from "../lib/plugins/aify-comms/api.mjs";
 import { workspaceWithinRoots } from "../lib/plugins/aify-comms/claim.mjs";
 import { createHandleBook, runOneControl } from "../lib/plugins/aify-comms/terminal-controls.mjs";
+import "./_dashboard-host-functions.mjs";
 import { createDashboardPlugin } from "../lib/plugins/aify-dashboard/index.mjs";
 import { secretsContributor } from "../lib/plugins/aify-dashboard/secrets-contributor.mjs";
 import { PluginHost, PluginProcesses, ServicePlugins } from "../lib/service-plugins.mjs";

@@ -23,6 +23,7 @@ import { DefinitionStore } from "../lib/agent-definitions.mjs";
 import { LifecycleJournal } from "../lib/agent-lifecycle.mjs";
 import { createAgentLifecyclePorts } from "../lib/daemon-agent-lifecycle.mjs";
 import { createCommsPlugin } from "../lib/plugins/aify-comms/index.mjs";
+import "./_dashboard-host-functions.mjs";
 import { createDashboardPlugin } from "../lib/plugins/aify-dashboard/index.mjs";
 import { Runner, terminalSupport } from "../lib/runner.mjs";
 import { PluginHost, PluginProcesses, ServicePlugins } from "../lib/service-plugins.mjs";

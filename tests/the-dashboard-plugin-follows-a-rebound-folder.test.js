@@ -11,6 +11,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import "./_dashboard-host-functions.mjs";
 import { bindingOf } from "../lib/plugins/aify-dashboard/fingerprint.mjs";
 import { HeadWatcher } from "../lib/plugins/aify-dashboard/head-watcher.mjs";
 

@@ -6,6 +6,7 @@ import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
+import './_dashboard-host-functions.mjs';
 import { createDashboardPlugin } from '../lib/plugins/aify-dashboard/index.mjs';
 import { readPluginConfig } from '../lib/plugin-config.mjs';
 import { ActivityConsumer } from '../lib/plugins/aify-dashboard/activity-consumer.mjs';

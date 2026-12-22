@@ -4,6 +4,7 @@ import { HostAdvertiser } from '../lib/host-advertiser.mjs';
 import { postAdvertisement } from '../lib/post-advertisement.mjs';
 import { ADVERTISEMENT_PATH, CommsApi } from '../lib/plugins/aify-comms/api.mjs';
 import { createCommsPlugin, HEARTBEAT_INTERVAL_MS } from '../lib/plugins/aify-comms/index.mjs';
+import './_dashboard-host-functions.mjs';
 import { DashboardApi } from '../lib/plugins/aify-dashboard/dashboard-api.mjs';
 import { readServices } from '../lib/services.mjs';
 import { handleRequest } from '../lib/protocol.mjs';

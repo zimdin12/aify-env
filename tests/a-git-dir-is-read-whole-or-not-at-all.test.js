@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import "./_dashboard-host-functions.mjs";
 import { containmentOf, isRefName, quietContainmentOf } from "../lib/plugins/aify-dashboard/git-dir-contents.mjs";
 
 const plain = { isSymbolicLink: () => false, isDirectory: () => false, nlink: 1 };

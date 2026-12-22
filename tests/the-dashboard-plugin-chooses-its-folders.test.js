@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 
 import { machineIdFor } from "../lib/advertise.mjs";
 import { watchRootsFrom } from "../lib/watch-roots.mjs";
+import "./_dashboard-host-functions.mjs";
 import {
   MAX_LOCATIONS, hostKeyOf, namespaceOf, parseWatchList, selectLocations,
 } from "../lib/plugins/aify-dashboard/locations.mjs";
