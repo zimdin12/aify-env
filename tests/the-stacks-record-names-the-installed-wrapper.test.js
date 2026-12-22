@@ -11,7 +11,7 @@ import { test } from 'node:test';
 
 import './_dashboard-host-functions.mjs';
 import { InstallCredentialRegistration } from '../lib/install-credential-registration.mjs';
-import { installedWrapperRoot, parseStackRecord, readStackRecord, stackRoot } from '../lib/stack-record.mjs';
+import { installedWrapperRoot, parseStackRecord, readStackRecord, recordedRoot, stackRoot } from '../lib/stack-record.mjs';
 import { wrapperActivity } from '../lib/plugins/aify-dashboard/activity-source.mjs';
 
 const EXAMPLES = JSON.parse(fs.readFileSync(new URL('../docs/stack-install-v1-examples.json', import.meta.url), 'utf8'));
@@ -78,6 +78,8 @@ test('with a record, the wrapper is the package its commands are in, and npm is 
   assert.equal(installedWrapperRoot({ ...where, npmRoot: notAsked }), wrapper);
   record(command('aify-wrapper-install', path.join(wrapper, 'install.sh'), 'aify-wrapper'));
   assert.equal(installedWrapperRoot({ ...where, npmRoot: notAsked }), wrapper, 'a script at the top of the package');
+  assert.equal(recordedRoot(readStackRecord(where), 'aify-wrapper'), wrapper);
+  assert.throws(() => recordedRoot(readStackRecord(where), 'aify-env'), /names no command of aify-env; run aify-env's install again/);
 });
 
 test('without a record npm is asked, and an answer that is no folder is refused', (t) => {

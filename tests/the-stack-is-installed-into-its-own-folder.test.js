@@ -17,7 +17,7 @@ import { resolveExecutable } from '../lib/interpreter.mjs';
 import { observedBirth } from '../lib/process-birth.mjs';
 import { ProcessIdentityProbe } from '../lib/process-identity.mjs';
 import { npmFolder, payloadDigest, supportedNode } from '../lib/stack-packages.mjs';
-import { pathsText } from '../lib/stack-commands.mjs';
+import { PATHS_FILE, commandFiles, pathsText } from '../lib/stack-commands.mjs';
 import { readStackRecord, stackRoot } from '../lib/stack-record.mjs';
 
 const CHILD = fileURLToPath(new URL('./_stack-install-child.mjs', import.meta.url));
@@ -50,7 +50,7 @@ function host(t) {
     return { status, out: stdout + stderr };
   };
   return { top, home, env, root, commands, put, source, install,
-    record: () => readStackRecord({ env, home }), paths: path.join(commands, 'aify-commands.paths'), backup: () => fs.readdirSync(path.join(root, 'backup')).flatMap((time) => fs.readdirSync(path.join(root, 'backup', time))).sort() };
+    record: () => readStackRecord({ env, home }), paths: path.join(commands, PATHS_FILE), backup: () => fs.readdirSync(path.join(root, 'backup')).flatMap((time) => fs.readdirSync(path.join(root, 'backup', time))).sort() };
 }
 
 /** What a command prints, started as sh starts it, and as cmd.exe does with nothing of Git or Node on PATH. */
@@ -109,9 +109,8 @@ test('the commands run from their own copies, through an update that is stopped 
       fs.mkdirSync(path.dirname(link));
       fs.symlinkSync('../.local/bin/aify-env', link);
       fs.symlinkSync('env', path.join(h.home, 'elsewhere', 'again'));
-      assert.throws(() => outputs(path.join(h.home, 'elsewhere', 'again')), /names no program for it/, 'a link with a name that is no command says so');
-      fs.renameSync(link, path.join(h.home, 'elsewhere', 'aify-env'));
-      assert.deepEqual(labels(path.join(h.home, 'elsewhere', 'aify-env')), ['one']);
+      assert.deepEqual(labels(link), ['one'], "a relative link is read from the link's own folder");
+      assert.deepEqual(labels(path.join(h.home, 'elsewhere', 'again')), ['one'], 'and so is a link to a link');
     }
     for (const text of outputs(path.join(h.commands, 'aify-wrapper-install'), 'b c')) assert.equal(text, 'one|install.sh|b c|');
   });
@@ -125,6 +124,12 @@ test('the commands run from their own copies, through an update that is stopped 
     for (const { script, files } of Object.values(record.commands)) {
       assert.ok(fs.statSync(script).isFile() && script.startsWith(record.npmPrefix + path.sep));
       for (const [name, hash] of Object.entries(files)) assert.equal(hash, sha256(path.join(record.commandsDir, name)));
+    }
+    for (const [name, { type }] of Object.entries(record.commands)) {
+      for (const [file, text] of Object.entries(commandFiles(name, type, process.platform))) {
+        assert.equal(fs.readFileSync(path.join(record.commandsDir, file), 'utf8'), text);
+      }
+      assert.deepEqual(Object.values(commandFiles(name, type, process.platform)), Object.values(commandFiles('another', type, process.platform)), 'its text names neither a folder nor itself');
     }
     assert.deepEqual(fs.readdirSync(h.root).sort(), ['node', 'packages', 'stack.json']);
     assert.deepEqual(fs.readdirSync(h.commands).sort(), ['aify-commands.paths', ...Object.values(record.commands).flatMap(({ files }) => Object.keys(files))].sort());

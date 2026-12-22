@@ -9,7 +9,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 
-import { packPackage, payloadDigest } from '../lib/stack-packages.mjs';
+import { missingDependencies, packPackage, payloadDigest, readBins } from '../lib/stack-packages.mjs';
 import { pinnedWrapperSource, wrapperGitPin } from '../lib/wrapper-pin.mjs';
 
 function folder(t) {
@@ -28,6 +28,33 @@ test('a package is known by its files, without the bytecode Python leaves beside
   assert.equal(payloadDigest(root), digest);
   fs.writeFileSync(path.join(lib, 'other.py'), 'pass');
   assert.notEqual(payloadDigest(root), digest);
+});
+
+test('a package without a usable command is refused by its file', (t) => {
+  const root = folder(t), bins = (bin, name = 'aify-wrapper') => {
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name, bin }));
+    return () => readBins(root, 'aify-wrapper');
+  };
+  fs.writeFileSync(path.join(root, 'check.mjs'), '');
+  assert.deepEqual([...bins({ 'aify-wrapper-check': './check.mjs' })()], [['aify-wrapper-check', 'check.mjs']]);
+  assert.throws(bins({ 'aify-wrapper-check': 'check.mjs' }, 'another'), /does not declare aify-wrapper and its commands/);
+  assert.throws(bins({}), /declares no commands/);
+  assert.throws(bins({ 'aify-wrapper-check': 'gone.mjs' }), /declares aify-wrapper-check without its script/);
+  for (const bin of [{ '../aify-env': 'check.mjs' }, { '-check': 'check.mjs' }, { check: '../check.mjs' }, { check: '/check.mjs' }]) assert.throws(bins(bin), /declares an invalid command/);
+});
+
+test('a dependency counts when it is beside the package or above it, and the aify-env inside aify-wrapper has its own', (t) => {
+  const root = path.join(folder(t), 'node_modules', 'aify-wrapper');
+  const put = (at, manifest) => { fs.mkdirSync(at, { recursive: true }); fs.writeFileSync(path.join(at, 'package.json'), JSON.stringify(manifest)); };
+  const inner = path.join(root, 'node_modules', 'aify-env');
+  put(root, { dependencies: { 'aify-env': '1' }, optionalDependencies: { beside: '1', above: '1' } });
+  assert.deepEqual(missingDependencies(root).sort(), ['above', 'aify-env', 'beside']);
+  put(inner, { optionalDependencies: { koffi: '1' } });
+  put(path.join(root, 'node_modules', 'beside'), { dependencies: { 'its-own': '1' } });
+  put(path.join(root, '..', 'above'), {});
+  assert.deepEqual(missingDependencies(root), ['koffi'], 'what another package needs is that package\'s own matter');
+  put(path.join(root, 'node_modules', 'koffi'), {});
+  assert.deepEqual(missingDependencies(root), []);
 });
 
 test("aify-wrapper's pin is packed from exactly its commit, not from what the branch holds now", (t) => {

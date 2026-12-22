@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { InstallChain, parseChainArgs } from '../lib/install-chain.mjs';
+import { EXIT_PATH, InstallChain, parseChainArgs } from '../lib/install-chain.mjs';
 import { pathProblem } from '../lib/stack-path.mjs';
 
 const windows = process.platform === 'win32';
@@ -38,7 +38,8 @@ test('an install that did everything exits 79 for PATH alone, and 78 when anythi
     assert.equal(plan.problem, '');
     return (await new InstallChain(plan, { env: {}, say: (line) => said.push(line), ensurePackages: async () => true, pathProblem: () => step, ...io }).run()).exit;
   };
-  assert.equal(await run(['--packages-only']), 79);
+  assert.equal(EXIT_PATH, 79, "the number aify-comms' installer passes on");
+  assert.equal(await run(['--packages-only']), EXIT_PATH);
   assert.equal(said.at(-1), `Everything is installed. Only PATH is missing: ${step}`);
   assert.equal(await run(['--packages-only'], { pathProblem: () => '' }), 0);
   assert.equal(await run(['--packages-only'], { ensurePackages: async () => ({ problem: 'no room' }) }), 78);
@@ -48,7 +49,7 @@ test('an install that did everything exits 79 for PATH alone, and 78 when anythi
   const services = { unapproved: async () => [], policyReadiness: () => ({ state: 'ready' }), approvedInstaller: async () => null, packageAssets: async () => null,
     connect: async () => { calls.push('connect'); return { status: 0, installed: {} }; }, render: async () => { calls.push('render'); return 0; },
     cliPresent: () => true, registryHash: async () => 'same', keyEnv: async () => [] };
-  assert.equal(await run(connect, services), 79, said.join('\n'));
+  assert.equal(await run(connect, services), EXIT_PATH, said.join('\n'));
   assert.deepEqual(calls, ['connect', 'render'], 'PATH stops neither');
   assert.equal(said.at(-1), `Everything is installed and connected. Only PATH is missing: ${step}`);
   assert.equal(await run(connect, { ...services, connect: async () => ({ status: 1 }) }), 78);
