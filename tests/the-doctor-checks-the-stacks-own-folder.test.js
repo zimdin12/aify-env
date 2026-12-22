@@ -57,6 +57,9 @@ test('a copy is listed only when neither the record, a launcher nor the registry
   const listed = () => h.checks().find(({ id }) => id === 'stack-unused');
   assert.equal(listed().state, 'passed', 'it costs room, and nothing else is wrong');
   assert.match(listed().detail, /node\/22\.19\.0 \(2 MB\), packages\/20261220T100000Z \(0 MB\), packages\/20261221T100000Z \(0 MB\)\. You may delete them once no program or agent/);
+  const lock = h.put(at('install.lock'), '{}');
+  assert.equal(listed(), undefined, 'a copy that an install is making right now is not one to delete');
+  fs.rmSync(lock);
   h.put(path.join(h.commandsDir, 'claude-aify'), '#!/bin/bash\n. "/c/somewhere/aify/packages/20261221T100000Z/node_modules/aify-wrapper/bin/x.sh"\n');
   h.put(h.registry, JSON.stringify({ command: `${at('node', '22.19.0')}${path.sep}node` }));
   assert.match(listed().detail, /: packages\/20261220T100000Z \(0 MB\)\./);
