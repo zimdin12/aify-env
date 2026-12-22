@@ -60,6 +60,7 @@ test('install.sh installs copies that outlive the clone, and says when only PATH
   assert.equal(hidden.status, 79, hidden.out);
   assert.match(hidden.out, /Everything is installed\. Only PATH is missing: PATH finds another aify-env first/);
   assert.match(hidden.out, /npm uninstall -g aify-env aify-wrapper/);
+  assert.match(hidden.out, /no services are registered on this host[^]*Only the PATH step above is missing; after it:/, 'the credential step still runs');
   assert.doesNotMatch(hidden.out, /installing this checkout's dependencies/);
   const sound = await install(commands, older);
   assert.equal(sound.status, 0, sound.out);

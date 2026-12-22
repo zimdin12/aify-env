@@ -35,9 +35,10 @@ function host(t) {
   const tell = (label) => `#!/usr/bin/env node\nconsole.log(JSON.stringify({ label: ${JSON.stringify(label)}, node: process.execPath, args: process.argv.slice(2) }));\n`;
   const source = (label) => {
     const from = path.join(top, label, 'aify-env'), wrapper = path.join(top, label, 'aify-wrapper');
-    // What npm would fetch travels inside the package, so no test needs a network.
+    // What npm would fetch travels inside the package, so no test needs a network. Its script needs a program from PATH,
+    // as building a native module does.
     put(path.join(from, 'package.json'), JSON.stringify({ name: 'aify-env', version: '1.0.0', bin: { 'aify-env': 'bin/aify-env.mjs' },
-      optionalDependencies: { 'aify-fixture-dep': '1.0.0' }, bundleDependencies: ['aify-fixture-dep'] }));
+      optionalDependencies: { 'aify-fixture-dep': '1.0.0' }, bundleDependencies: ['aify-fixture-dep'], scripts: { postinstall: 'tar --version' } }));
     put(path.join(from, 'node_modules', 'aify-fixture-dep', 'package.json'), '{"name":"aify-fixture-dep","version":"1.0.0"}');
     put(path.join(from, 'bin', 'aify-env.mjs'), tell(label), 0o755);
     put(path.join(wrapper, 'package.json'), JSON.stringify({ name: 'aify-wrapper', version: '1.0.0', bin: { 'aify-wrapper-check': 'check.mjs', 'aify-wrapper-install': 'install.sh' } }));
