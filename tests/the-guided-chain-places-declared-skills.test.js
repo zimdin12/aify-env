@@ -123,7 +123,7 @@ const file=path.join(${JSON.stringify(ROOT)},'bin','aify-env-registry.mjs'); pro
     const installer = path.join(sources, SERVICE, fileSet.source.git.revision, "install.sh");
     let registryBytes;
     const io = {
-      env, say: line => problems.push(line), ensurePackages: async () => true, unapproved: async () => [],
+      env, say: line => problems.push(line), ensurePackages: async (admit) => admit?.() ?? true, unapproved: async () => [],
       policyReadiness: () => ({ state: "ready" }),
       approvedInstaller: (name, url, approve) => approvedInstaller(name, url, { fetchSpec, validateSpec, tupleDigest, catalogue: [], approve, sources,
         checkout: (repo, revision, dir) => {

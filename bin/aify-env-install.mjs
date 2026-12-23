@@ -55,15 +55,11 @@ async function runChain(plan) {
 
   const wrapperSource = wrapperInstallSource(env);
   const skillPlacer = new SkillPlacer({ home });
-  let envRoot, wrapperRoot, wrapper;
+  let node, envRoot, wrapperRoot, wrapper;
 
   const io = {
     env,
     say,
-    ask: async (question) => {
-      const rl = createInterface({ input: process.stdin, output: process.stdout });
-      try { return await rl.question(question); } finally { rl.close(); }
-    },
     askTerminal: (question) => askTerminal(question, { windows }),
     unapproved: (name, url, approve) => unapprovedArtifacts(name, url, { ...wrapper, approve }),
     windows,
@@ -72,14 +68,20 @@ async function runChain(plan) {
     // Its last line tells the reader to run the installer again as another user, which is wrong for root.
     preparePolicy: ({ file, args, elevate }) => spawnSync(elevate ? "sudo" : file,
       elevate ? [file, ...args] : args, { env, stdio: ["inherit", elevate ? "inherit" : "ignore", "inherit"] }).status,
-    ensurePackages: async () => {
+    // The chain's options go to the step itself: a mistyped `aify-env` command starts the environment.
+    entry: () => [node, path.join(envRoot, "bin", "aify-env-install.mjs")],
+    ensurePackages: async (admit) => {
       const { link, linkWrapper, takeOver } = plan;
       const digest = env.AIFY_INSTALL_WRAPPER_SOURCE ? null : pinnedWrapperPayload();
-      try { ({ envRoot, wrapperRoot } = await new StackInstall({ env, home, say }).install({ wrapper: { source: wrapperSource, digest }, link, linkWrapper, takeOver })); }
+      const ready = async (installed) => {
+        ({ node, envRoot, wrapperRoot } = installed);
+        if (plan.packagesOnly) return true;
+        wrapper = await wrapperModules(wrapperRoot, { requireDrop: plan.drops.length > 0 });
+        if (wrapper.problem) throw new Error(wrapper.problem);
+        return admit();
+      };
+      try { return await new StackInstall({ env, home, say }).install({ wrapper: { source: wrapperSource, digest }, link, linkWrapper, takeOver, admit: ready }) !== null; }
       catch (error) { return { problem: error.message }; }
-      if (plan.packagesOnly) return true;
-      wrapper = await wrapperModules(wrapperRoot, { requireDrop: plan.drops.length > 0 });
-      return wrapper.problem ? wrapper : true;
     },
     moveLaunchers: () => moveLaunchers({ wrapperRoot, registry, dest: path.join(home, ".local", "bin"), env }),
     pathProblem: () => {

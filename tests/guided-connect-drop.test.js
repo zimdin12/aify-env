@@ -66,7 +66,7 @@ test('post-connect withholding trims current names but refuses a registry that c
 function runChain({ flag = true, status = 0, drop = receipt, base = args, connectOwner } = {}) {
   const calls = [], lines = [];
   const io = {
-    env: {}, say: text => lines.push(text), ensurePackages: async () => true,
+    env: {}, say: text => lines.push(text), ensurePackages: async (admit) => admit?.() ?? true,
     unapproved: async () => [], policyReadiness: () => ({ state: 'ready' }),
     approvedInstaller: async () => '/fixture/installer.sh', installerSkillHandoff: () => null,
     runInstaller: async (_file, arguments_, options) => { calls.push([arguments_[0], options.without]); return 0; },

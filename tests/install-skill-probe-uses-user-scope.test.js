@@ -75,13 +75,20 @@ fs.writeFileSync(arg('--report-file'), ${JSON.stringify(JSON.stringify({ install
     const codexHome = path.join(f.home, "codex-home");
     Object.assign(env, { PATH: codexTools + path.delimiter + env.PATH, CODEX_HOME: codexHome,
       FIXTURE_NODE: process.execPath, FIXTURE_CODEX_PROBE: probe, FIXTURE_PROBE_TRACE: trace });
-    const args = [path.join(ROOT, "bin/aify-env-install.mjs"), "--connect", `${SERVICE}=${f.endpoint}`, "--client", "codex", "--approve", approval, "--no-prompt"];
-    const result = await new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, args, { env, cwd: project, stdio: ["ignore", "pipe", "pipe"], timeout: 30000 });
+    const args = [path.join(ROOT, "bin/aify-env-install.mjs"), "--connect", `${SERVICE}=${f.endpoint}`, "--client", "codex", "--no-prompt"];
+    const run = (program, args) => new Promise((resolve, reject) => {
+      const child = spawn(program, args, { env, cwd: project, stdio: ["ignore", "pipe", "pipe"], timeout: 30000 });
       let log = "";
       child.stdout.on("data", bytes => { log += bytes; }); child.stderr.on("data", bytes => { log += bytes; });
       child.once("error", reject); child.once("close", status => resolve({ status, log }));
     });
+    // Unapproved first, as on a new PC: no command is there afterwards, and the printed one still runs as it is.
+    const refused = await run(process.execPath, args), commands = path.join(f.home, ".local", "bin");
+    assert.equal(refused.status, 78, refused.log);
+    assert.deepEqual(fs.existsSync(commands) ? fs.readdirSync(commands) : [], []);
+    const [program, ...words] = [...refused.log.split("\n").find(line => line.includes("aify-env-install.mjs'")).matchAll(/'([^']*)'/g)].map(([, word]) => word);
+    assert.deepEqual(words.slice(-2), ["--approve", approval]);
+    const result = await run(program, words);
     const installed = path.join(codexHome, "skills", "alpha");
     assert.equal(result.status, userShadow ? 78 : 0, result.log);
     assert.equal(readJson(trace), f.home, "the actual probe observes the user's home, not the installer's project");

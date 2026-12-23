@@ -20,13 +20,12 @@ function host({ present = [], connectExit = 0, env = {}, installer = { path: "/s
   const io = {
     env, said: [],
     say(line) { this.said.push(line); },
-    ask: async () => "",
     // Approval prompting has its own file (the-install-chain-asks-before-an-unapproved-artifact.test.js).
     unapproved: async () => [],
     askTerminal: async () => null,
     policyReadiness: () => ({ state: "ready", command: null, reason: "fixture ready" }),
     preparePolicy: async () => { throw new Error("unexpected preparation"); },
-    ensurePackages: async () => { calls.push(["ensurePackages"]); return packages; },
+    ensurePackages: async (admit) => { calls.push(["ensurePackages"]); return packages === true ? admit?.() ?? true : packages; },
     approvedInstaller: async (name) => { calls.push(["approvedInstaller", name]); return installer; },
     installerSkillHandoff: () => null,
     runInstaller: async (file, args, opts = {}) => { calls.push(["installer", file, ...args]); if (args[0] === "--assets-only") calls.push(["without", ...(opts.without ?? [])]); calls.push(["quiet", args[0], opts.quiet === true]); if (assetsWrite && args[0] === "--assets-only") registry.bytes = "R2"; return args[0] === "--assets-only" ? assetsExit : 0; },
@@ -246,9 +245,12 @@ test("with no --client, --no-prompt refuses rather than reading PATH; an asked r
   assert.equal(exit, EXIT_REFUSED);
   assert.match(report.problems[0], /PATH is never a selection/);
   assert.deepEqual(calls, []);
-  const asked = host({ present: ["hermes"] });
-  asked.io.ask = async () => "hermes";
+  const silent = host();
   const open = parseChainArgs(["--connect", COMMS, "--secret", "aify-comms.credentialRef=/k"]);
+  assert.match((await new InstallChain(open, silent.io).run()).report.problems[0], /no terminal to ask at; add --client with claude/);
+  assert.deepEqual(silent.calls, []);
+  const asked = host({ present: ["hermes"] });
+  asked.io.askTerminal = async () => "hermes";
   await new InstallChain(open, asked.io).run();
   assert.ok(asked.calls.some((c) => c[0] === "render" && c[1] === "hermes"));
 });

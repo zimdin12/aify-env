@@ -53,8 +53,9 @@ It installs aify-env and the aify-wrapper it was tested with: the commit and the
 aify-wrapper checkout must have those bytes too. Then the chain acquires each `--connect` service's approved artifact,
 connects it (`aify-wrapper-connect`), renders launchers from the committed registry, applies the service's assets for
 clients whose CLI is present, and reports what is pending. Keys come from a file or `--secret-stdin`, never argv.
-A tuple the catalogue does not approve is refused with the `--approve <digest>` that approves it. `aify-env install`
-is the same chain on its own; aify-comms' installer hands off to it.
+A tuple the catalogue does not approve is asked about in a terminal, and otherwise refused with the command that approves
+it. Either way that happens before any command is replaced, so a no leaves the old ones as they were. `aify-env install` is
+the same chain on its own; aify-comms' installer hands off to it.
 
 A run that explicitly connects aify-comms keeps its endpoint-bound launchers. Without a coordinator, the chain
 can install a registry-only Claude launcher when the committed registry declares tools or a channel for it. It

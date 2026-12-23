@@ -37,7 +37,7 @@ test('an install that did everything exits 79 for PATH alone, and 78 when anythi
     said.length = 0;
     const plan = parseChainArgs(args);
     assert.equal(plan.problem, '');
-    return (await new InstallChain(plan, { env: {}, say: (line) => said.push(line), ensurePackages: async () => true, moveLaunchers: async () => [], pathProblem: () => step, ...io }).run()).exit;
+    return (await new InstallChain(plan, { env: {}, say: (line) => said.push(line), ensurePackages: async (admit) => admit?.() ?? true, moveLaunchers: async () => [], pathProblem: () => step, ...io }).run()).exit;
   };
   assert.equal(EXIT_PATH, 79, "the number aify-comms' installer passes on");
   assert.equal(await run(['--packages-only']), EXIT_PATH);
@@ -60,7 +60,7 @@ test('an install that did everything exits 79 for PATH alone, and 78 when anythi
 test('launchers follow an update, and one that cannot be rendered is a failure that names it', async () => {
   const run = async (moveLaunchers, args = ['--packages-only']) => {
     const said = [];
-    const { exit } = await new InstallChain(parseChainArgs(args), { env: {}, say: (line) => said.push(line), ensurePackages: async () => true, pathProblem: () => '', moveLaunchers }).run();
+    const { exit } = await new InstallChain(parseChainArgs(args), { env: {}, say: (line) => said.push(line), ensurePackages: async (admit) => admit?.() ?? true, pathProblem: () => '', moveLaunchers }).run();
     return { exit, said: said.join('\n') };
   };
   const row = (state, detail = '') => ({ name: 'claude-aify', state, detail });
