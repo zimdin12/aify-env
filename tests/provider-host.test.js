@@ -157,6 +157,37 @@ test('no worker and no language server is left after an empty queue', { skip: ![
   assert.deepEqual({ worker: alive(worker), server: alive(server), problems: runner.state().problems }, { worker: false, server: false, problems: [] });
 });
 
+// The bug (#97): the worker ended while clangd built its index, and the next questions got 72 and 118 of 400 references.
+test('a worker that builds an index stays although nobody asks, serves the next question, and ends once it is built', async t => {
+  const s = scene(), answers = [];
+  const script = fileURLToPath(new URL('./test-data/provider-worker-that-indexes.mjs', import.meta.url));
+  s.api.postProviderResult = async (...args) => { answers.push(args[2].value); return { stored: true }; };
+  let ended = 0;
+  const runner = new ProviderRunner({ api: s.api, endpoint: 'http://fixture.invalid', hostKey: 'h', credential: async () => 'key',
+    config: () => ({ config: { providerCheckout: process.cwd() } }), watchRoots: async () => ({ roots: s.roots }), now: () => s.now,
+    folders: () => [{ projectId: 'p1', path: 'C:/w', real: 'C:/w', platform: 'win32' }], exists: () => true, realpath: p => p,
+    run: options => runChild({ ...options, script, cwd: process.cwd() }).finally(() => { ended++; }) });
+  t.after(() => runner.close());
+  const ask = () => { s.projects = [{ projectId: 'p1', queued: 1 }]; return runner.pass(); }, idle = () => { s.projects = []; return runner.pass(); };
+  await ask(); await idle(); await ask(); await idle();
+  assert.equal(ended, 0, 'still indexing');
+  assert.equal(answers[1].worker, answers[0].worker, 'the same worker, with the index it has so far');
+  assert.deepEqual(answers[1].lines.at(-1), { id: 'indexing', call: 'indexing', args: {} }, 'about the worker, so it names no project');
+  await idle();
+  assert.equal(ended, 1, 'the index is built and nobody asks');
+  assert.deepEqual(runner.state(), { runs: 2, stopped: [], problems: [] });
+  await idle(); assert.equal(ended, 1, 'an idle host asks and ends nothing');
+});
+test('only a clear yes keeps an idle worker: a refusal, another shape or a worker that ends does not', async t => {
+  for (const said of [{ ok: false, problem: 'no such call' }, { ok: true }, { ok: true, indexing: 'yes' }, Error('the provider worker ended')]) {
+    const s = scene(); t.after(() => s.runner.close()); await s.runner.pass();
+    const { worker } = s; worker.ask = async () => { if (said instanceof Error) throw said; return said; };
+    s.projects = []; await s.runner.pass();
+    assert.equal(await Promise.race([worker.done.then(() => 'ended'), new Promise(resolve => setTimeout(resolve, 2000, 'still there'))]), 'ended', JSON.stringify(said));
+    assert.deepEqual(s.runner.state().problems, []);
+  }
+});
+
 test('exit2 latches the endpoint across projects; exit3 waits60s before recreation', async t => {
   const latched = scene([{ code: 2, error: '' }]); t.after(() => latched.runner.close()); await latched.runner.pass();
   latched.projects = [{ projectId: 'p2', queued: 1 }]; await latched.runner.pass(); assert.equal(latched.starts, 1);
