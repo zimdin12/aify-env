@@ -95,6 +95,7 @@ reads the record tests its reader against that file.
 | What it finds | What it runs |
 |---|---|
 | A record whose aify-env can do what aify-comms needs | the recorded install step, with the recorded `node.path` |
+| The same, but its files are not those of the aify-env that aify-comms was tested with | after a yes, the tested aify-env, as in the next row; otherwise the recorded install step, and its last lines say what stayed |
 | No record, or a recorded aify-env that is too old or has files missing | it installs aify-env into a temporary folder, runs that copy's install step, and deletes the folder |
 | A linked checkout that is too old | nothing: it stops and names the checkout to update |
 | No record, and PATH finds a checkout that `npm link` put there | nothing: it stops and says to run that checkout's own `./install.sh` |
@@ -103,6 +104,9 @@ reads the record tests its reader against that file.
   Node on PATH run it. So `nvm use` never moves the stack to another Node. To move it on purpose, run aify-env's own
   `./install.sh` with that Node active.
 - "Too old" is judged by what that aify-env can do and by the minimum version aify-comms states, never by comparing commits.
+- Whether the recorded aify-env is the tested one is judged by a hash of its package's files, `payloadDigest` in
+  `lib/stack-packages.mjs`. aify-comms keeps the hash of the tested one beside its pin. A hash does not say which of two is
+  newer, so the question names both and nothing is replaced without a yes. A linked checkout is not compared.
 - `aify-env-install.mjs --supports-stack-install-v1` exits 0 when it installs in this format. aify-comms asks before it runs
   a temporary copy, and stops when the answer is anything else.
 - `npm link` is seen only while the Node version that holds the link is active. After `nvm use`, aify-comms cannot see it
