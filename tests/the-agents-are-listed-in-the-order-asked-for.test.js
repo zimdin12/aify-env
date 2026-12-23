@@ -75,7 +75,7 @@ class FakeInput extends EventEmitter {
   pause() { return this; }
 }
 
-test("THROUGH THE VIEW: rows by name, `o` to attention and back, each kept in tui.json", async () => {
+test("THROUGH THE VIEW: rows by name, `o` to attention, to Herdr's and back, each kept in tui.json", async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "aify-tui-sort-"));
   const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   process.env.HOME = home;
@@ -104,6 +104,11 @@ test("THROUGH THE VIEW: rows by name, `o` to attention and back, each kept in tu
     await new Promise((r) => setImmediate(r));
     assert.deepEqual(order(), ["mike", "alpha", "zulu"], "`o` did not put the blocked agent first");
     assert.equal(readLayout({ home }).sort, "attention", "the order was not kept");
+    input.emit("data", "o");
+    await new Promise((r) => setImmediate(r));
+    // Herdr's order (tests/the-agents-follow-herdrs-sidebar.test.js); this view has not asked for it yet, and says so.
+    assert.equal(readLayout({ home }).sort, "herdr");
+    assert.match(written.at(-1), /by name, not in Herdr's order: asking Herdr/);
     input.emit("data", "o");
     await new Promise((r) => setImmediate(r));
     assert.deepEqual(order(), ["alpha", "mike", "zulu"]);
