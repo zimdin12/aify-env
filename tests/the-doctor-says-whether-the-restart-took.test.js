@@ -36,6 +36,17 @@ test("a daemon behind its own disk FAILS, and prints BOTH identities", () => {
     "the fix names a restart without saying it kills the workers, which is the whole cost of taking it");
 });
 
+test("a daemon from an older folder FAILS although its own disk agrees, and prints both identities", () => {
+  // Each install goes into a folder of its own, so the older daemon's files never change under it.
+  const older = { answered: true, build: "aaaa1111", codeOnDisk: "aaaa1111" };
+  const check = codeCurrentCheck({ ...older, commandBuild: "bbbb2222" });
+  assert.equal(check.state, STATE.FAILED);
+  assert.equal(check.code, "stale");
+  assert.match(check.detail, /aaaa1111.*bbbb2222/);
+  assert.match(check.fix, /restart.*reaps the managed workers/);
+  assert.equal(codeCurrentCheck({ ...older, commandBuild: "aaaa1111" }).state, STATE.PASSED);
+});
+
 test("no aify-env answering is UNANSWERED, not current", () => {
   const check = codeCurrentCheck({ answered: false });
   assert.equal(check.state, STATE.UNANSWERED);
