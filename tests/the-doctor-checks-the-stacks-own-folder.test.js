@@ -2,13 +2,20 @@
 // nobody is told about, and copies of 250 MB each that pile up with every update.
 
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
+import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
+import { packageBuildAt } from '../lib/build-identity.mjs';
 import { stackChecks } from '../lib/stack-checks.mjs';
 import { stackRoot } from '../lib/stack-record.mjs';
+import { sealedDoctorEnv } from './_sealed-doctor-env.mjs';
 
 const windows = process.platform === 'win32';
 
@@ -23,7 +30,7 @@ function host(t) {
   const none = '0'.repeat(64), files = Object.fromEntries(['aify-env', ...(windows ? ['aify-env.cmd'] : [])].map((name) => { put(path.join(commandsDir, name)); return [name, none]; }));
   const record = put(path.join(root, 'stack.json'), JSON.stringify({ version: 1, node: { version: '22.20.0', path: node, sha256: none }, npmPrefix: path.join(root, 'packages', '20261222T100000Z'),
     commandsDir, paths: { sha256: none }, commands: { 'aify-env': { package: 'aify-env', type: 'node', script, files } } }));
-  return { home, root, commandsDir, registry, put, record, checks: (more = {}) => stackChecks({ env: { ...env, ...more }, home, registry }) };
+  return { env, home, root, commandsDir, registry, put, record, checks: (more = {}) => stackChecks({ env: { ...env, ...more }, home, registry }) };
 }
 
 test('a sound stack passes, one that is not installed says nothing, and a bad record fails with its remedy', (t) => {
@@ -65,4 +72,29 @@ test('a copy is listed only when neither the record, a launcher nor the registry
   assert.match(listed().detail, /: packages\/20261220T100000Z \(0 MB\)\./);
   fs.rmSync(at('packages', '20261220T100000Z'), { recursive: true });
   assert.equal(listed(), undefined);
+});
+
+test('after an update the doctor asks for a restart, and until then offers no folder to delete', async (t) => {
+  const h = host(t), repository = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), own = packageBuildAt(repository).boot;
+  h.put(path.join(h.root, 'packages', '20261221T100000Z', 'file'));
+  let running;
+  const server = createServer((request, response) => response.end(JSON.stringify({ status: 'healthy', pid: 1, instance: 'one', processes: [], unknown: [], terminals: {}, build: running, codeOnDisk: running })));
+  t.after(() => server.close());
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const env = sealedDoctorEnv({ ...h.env, PATH: [h.commandsDir, process.env.PATH].join(path.delimiter), AIFY_SERVICE_REGISTRY: h.registry, AIFY_ENV_ENDPOINT: `http://127.0.0.1:${server.address().port}` }, { home: h.home });
+  const rows = async (build) => {
+    running = build;
+    const { stdout } = await promisify(execFile)(process.execPath, [path.join(repository, 'bin', 'aify-env-doctor.mjs'), '--json'], { env });
+    const { checks } = JSON.parse(stdout), row = (name) => checks.find(({ id }) => id === name);
+    assert.ok(row('stack'), 'control: the doctor reads this stack');
+    return [row('code-current'), row('stack-unused')];
+  };
+  const [older, kept] = await rows('aaaa1111');
+  assert.equal(older.state, 'failed');
+  assert.match(older.detail, new RegExp(`running build aaaa1111, but the aify-env command is build ${own}`));
+  assert.equal(kept, undefined, 'the older aify-env still runs from one of them');
+  const [restarted, unused] = await rows(own);
+  assert.equal(restarted.state, 'passed');
+  assert.match(unused.detail, /packages\/20261221T100000Z/);
 });
