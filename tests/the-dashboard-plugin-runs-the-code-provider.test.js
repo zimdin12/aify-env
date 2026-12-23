@@ -260,7 +260,7 @@ test("a stop during a run records nothing", async () => {
   // The bug: the kill a stop causes read as the client's exit, so a stopping plugin latches its projects.
   const s = setUp({ exits: [{ code: null, signal: "SIGKILL", stopped: true }] });
   await s.runner.pass();
-  assert.deepEqual(s.runner.state(), { runs: 0, stopped: [], problems: [] });
+  assert.deepEqual(s.runner.state(), { runs: 0, stopped: [], notes: [], problems: [] });
 });
 
 test("through the plugin: a folder whose repository is outside the grant is never served", { skip: process.platform !== "win32" && "junctions are Windows-only" }, async (t) => {
