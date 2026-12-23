@@ -15,7 +15,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { startDashboard } from "../lib/dashboard.mjs";
-import { inSidebarOrder } from "../lib/herdr-space-order.mjs";
+import { HerdrSpaceOrder, inSidebarOrder } from "../lib/herdr-space-order.mjs";
 import { paneOpenerFor } from "../lib/herdr-pane-opener.mjs";
 import { socketPath } from "../lib/herdr.mjs";
 import { handleRequest } from "../lib/protocol.mjs";
@@ -98,6 +98,18 @@ test("THE OPENER'S ORDER over Herdr's socket: a reorder, a moved pane, an ended 
   const gone = await open.order();
   assert.equal(gone.order, null);
   assert.match(gone.problem, /^Herdr did not answer \(E[A-Z]+\)$/);
+});
+
+test("a socket that cannot be used costs the order, never the pane", async () => {
+  const open = paneOpenerFor({ env: { HERDR_SOCKET_PATH: "root/bad\nname" }, dedicatedRoot: "root", base: "http://127.0.0.1:65000", node: "/node", script: "/aify-env.mjs", bin: "herdr", defer: () => {},
+    call: (_bin, argv) => (argv[1] === "create" ? { result: { root_pane: { pane_id: "w1:p1" } } } : { result: { process_info: { shell_pid: 1 } } }) });
+  assert.equal((await open({ id: "p-1", label: "alpha", terminal: true })).paneId, "w1:p1");
+  assert.match((await open.order()).problem, /^Herdr did not answer \(Set HERDR_SOCKET_PATH/);
+});
+
+test("an answer without a list is no order, rather than an empty one", async () => {
+  const order = new HerdrSpaceOrder(() => ({ call: async (method) => (method === "pane.list" ? { panes: [] } : {}) }));
+  assert.deepEqual(await order.read(), { order: null, problem: "Herdr's answer has no list of spaces" });
 });
 
 test("the route gives the opener's answer, and says so when there is no Herdr", async () => {
