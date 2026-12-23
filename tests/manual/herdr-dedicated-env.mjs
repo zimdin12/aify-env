@@ -107,8 +107,8 @@ async function owner(f, accept = true, beforeReply = () => {}) {
   });
   await new Promise(resolve => server.listen(f.context.ownerEndpoint, resolve)); owners.push(server); return server;
 }
-async function ready(f) {
-  const item = daemon(['--instance-context', f.file]);
+async function ready(f, extra = {}) {
+  const item = daemon(['--instance-context', f.file], extra);
   const receipt = await until(() => {
     if (item.child.exitCode !== null) throw new Error(item.output);
     try { return JSON.parse(fs.readFileSync(f.context.readinessEndpoint)); } catch { return null; }
@@ -137,12 +137,24 @@ try {
   const f = instanceFixture(root);
   await owner(f);
   // Happy boot is first so baseline RED is the actual CLI's missing routing, not a test import.
-  const a = await ready(f);
+  // Its own Herdr answers with two spaces and no pane, so an order proves that this daemon asked it.
+  const herdrSocket = path.join(f.context.root, 'herdr-tui.sock');
+  const herdr = net.createServer(socket => {
+    socket.on('error', () => {});
+    socket.once('data', b => {
+      const q = JSON.parse(b), result = q.method === 'workspace.list' ? { type: 'workspace_list', workspaces: [{ workspace_id: 'w2' }, { workspace_id: 'w1' }] } : { type: 'pane_list', panes: [] };
+      socket.end(JSON.stringify({ id: q.id, result }) + '\n');
+    });
+  });
+  await new Promise(resolve => herdr.listen(`\\\\.\\pipe\\${herdrSocket}`, resolve)); owners.push(herdr);
+  const a = await ready(f, { HERDR_SOCKET_PATH: herdrSocket, HERDR_BIN_PATH: path.join(root, 'no-herdr.exe') });
+  assert.deepEqual(await request(a.receipt.endpoint, '/agents/herdr-order'), { order: [], problem: '' });
   const health = await request(a.receipt.endpoint, '/health');
   assert.equal(health.instance, a.receipt.envInstance); assert.deepEqual(health.processes, []);
   assert.deepEqual(health.plugins, []); assert.equal(health.advertisingEnabled, false);
   await refused(f, [], 'instance_context'); // Claimed contexts are never rebound, even idle.
   const second = instanceFixture(root); await owner(second); const b = await ready(second);
+  assert.match((await request(b.receipt.endpoint, '/agents/herdr-order')).problem, /does not run in a Herdr of its own/);
   assert.notEqual(a.receipt.endpoint, b.receipt.endpoint); assert.notEqual(a.receipt.envInstance, b.receipt.envInstance);
   assert.notEqual(f.context.processRecord, second.context.processRecord); assert.notEqual(a.receipt.scope, b.receipt.scope);
   for (const patch of [{ version: 2 }, { invocation: '' }, { ownerEndpoint: 'http://127.0.0.1:8802' },
