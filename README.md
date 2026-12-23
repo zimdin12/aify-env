@@ -586,6 +586,7 @@ aify-env lease run host-heavy --class exclusive --cores 8 --memory-mib 4000 -- <
 - An exclusive run waits until every other job in the lease has ended. Exclusive runs go in the order they asked.
 - The lease holds back only jobs that use it. Keep at most one run of a project waiting, so that others get in between.
 - The two numbers must fit what the computer has free. The full Linux suite used at most 1.5 GB.
+- The program gets a console without a window, so nothing it starts opens one. From a terminal it can print but not read.
 - Stopping the run frees the lease once everything it started has ended. `aify-env lease status` shows who holds it.
 - **For a suite in WSL,** start `wsl.exe` through bash or node, or let the suite write to a file inside WSL. Started
   directly, `wsl.exe` prints nothing. The lease covers a WSL run only while its Windows side lives.

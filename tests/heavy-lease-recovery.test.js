@@ -176,11 +176,13 @@ test('a command survives loss of both owners, and orphan release refuses until i
   assert.equal(Number((await once(socket, 'data'))[0]), pid);
   const result = leases.status(resource);
   assert.equal(result.state, 'held-orphaned');
-  assert.ok(result.members.some(m => m.pid === pid && m.started === member.started));
+  // Without the Job only what was recorded is known: the step that is there as long as the command is.
+  assert.equal(result.members.length, 1);
   assert.throws(() => leases.release(resource, assert.fail), /live member/);
   socket.end();
   await once(socket, 'end');
   leases.os.waitFor(member);
+  leases.os.waitFor(result.members[0]);
   const warnings = [];
   leases.release(resource, warning => warnings.push(warning));
   assert.equal(warnings.length, 1);
