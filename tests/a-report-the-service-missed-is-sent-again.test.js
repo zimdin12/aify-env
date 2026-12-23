@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 
 import { CommsApi } from "../lib/plugins/aify-comms/api.mjs";
-import { ControlReports } from "../lib/plugins/aify-comms/control-reports.mjs";
+import { ControlReports, reportsTo } from "../lib/plugins/aify-comms/control-reports.mjs";
 import { createHandleBook, runTerminalControlPass } from "../lib/plugins/aify-comms/terminal-controls.mjs";
 
 /** A service over HTTP. While `down`, it takes a request and gives no answer, as one that is being stopped. */
@@ -94,4 +94,18 @@ test("a late report does not open an ended terminal, and a failure still says wh
   await kept.reports.resend(); await kept.reports.resend();
   assert.deepEqual(kept.sent.at(-1).slice(0, 2), ["stop", { status: "completed", terminalStatus: "stopped" }]);
   assert.ok(!kept.sent.some(([id]) => id === "start"), "a start has one chance: it is treated as unknown at once");
+});
+
+test("each service has its own kept reports, and the next pass finds them again", async () => {
+  const sent = [], service = (name) => ({ down: true, async reportControl(id) {
+    if (this.down) throw Object.assign(new Error("no answer"), { status: 0 });
+    sent.push(`${name} ${id}`);
+  } });
+  const one = service("one"), other = service("other");
+  await reportsTo(one).send("a", { status: "completed" });
+  one.down = other.down = false;
+  await reportsTo(other).resend();
+  assert.deepEqual(sent, [], "a report never goes to a service it was not made for");
+  await reportsTo(one).resend();
+  assert.deepEqual(sent, ["one a"]);
 });
