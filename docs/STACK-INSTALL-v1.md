@@ -172,6 +172,7 @@ anything else failed or was refused exits 78, as before, and names the PATH step
 
 **Nothing deletes an old folder.** `aify-env doctor` lists each folder under `node/` and `packages/` that the record,
 an installed launcher and the service registry all leave out, with its size, and says that a program started earlier may still use it.
+While the running aify-env is another build than the installed one, it lists none of them and says that a restart is due.
 
 ## First start and updates
 
