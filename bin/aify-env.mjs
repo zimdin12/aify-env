@@ -45,7 +45,7 @@ import { prepareInstance } from "../lib/instance-bootstrap.mjs";
 import { USAGE, asksForHelp, asksForVersion, refuseUnknownFlag } from "../lib/usage.mjs";
 import { createServer } from "node:http";
 import { createDaemonHttp } from "../lib/daemon-http.mjs";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import { hostIsWsl } from "../lib/host-wsl.mjs";
 import { dirname, join } from "node:path";
@@ -71,7 +71,7 @@ import { askIncumbent } from "../lib/incumbent.mjs";
 /** Whether the thing holding our port is an aify-env, and which pid it is. */
 const incumbent = () => askIncumbent({ host: HOST, port });
 import { homedir, hostname } from "node:os";
-import { PackageBuild } from "../lib/build-identity.mjs";
+import { packageBuildAt } from "../lib/build-identity.mjs";
 import { aifyLauncherFilesOnPath } from "../lib/launcher-scan.mjs";
 import { DefinitionStore } from "../lib/agent-definitions.mjs";
 import { readServices } from "../lib/services.mjs";
@@ -97,14 +97,7 @@ const VERSION = readFileSync(join(ROOT, "VERSION"), "utf8").trim();
 // process actually loaded; `onDisk()` answers the same question about the files that are there NOW.
 // They are only comparable because `PackageBuild` computes them the same way, which is why the pair
 // lives in the module that owns the concept rather than being written out twice at this call site.
-const PACKAGE_BUILD = new PackageBuild({
-  root: ROOT,
-  // DIRENTS, so the walk can tell a directory from a file. Names alone made it non-recursive,
-  // which left the whole of `lib/plugins/` out of the build id for four commits.
-  list: (dir) => readdirSync(dir, { withFileTypes: true }),
-  read: (path) => readFileSync(path, "utf8"),
-  join,
-});
+const PACKAGE_BUILD = packageBuildAt(ROOT);
 const BUILD = PACKAGE_BUILD.boot;
 
 /** Never configurable. See above. */

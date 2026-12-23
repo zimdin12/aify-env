@@ -16,7 +16,8 @@
 
 import { readFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { EXIT, summarise } from "../lib/health.mjs";
 // THE COLLECTION LIVES IN A MODULE so something other than a terminal can have it -- the TUI asks
@@ -35,6 +36,7 @@ import { listHostProcesses } from "../lib/process-list.mjs";
 import { machineIdFor } from "../lib/advertise.mjs";
 import { hostIsWsl } from "../lib/host-wsl.mjs";
 import { stackChecks } from "../lib/stack-checks.mjs";
+import { packageBuildAt } from "../lib/build-identity.mjs";
 import { credentialForTarget } from "../lib/credential-resolve.mjs";
 import { pluginCredential } from "../lib/plugin-bootstrap.mjs";
 
@@ -88,6 +90,7 @@ const checks = await collectEnvironmentChecks({
       return answer.ok ? answer.body : null;
     },
   }),
+  commandBuild: packageBuildAt(join(dirname(fileURLToPath(import.meta.url)), "..")).boot,
   knock,
   readRegistry,
   terminalSupport,
@@ -114,7 +117,8 @@ if (process.platform === 'win32') {
   const { leaseChecks } = await import('../lib/heavy-lease.mjs');
   checks.push(...leaseChecks());
 }
-checks.push(...stackChecks({ env: process.env, home: homedir(), registry: REGISTRY_PATH }));
+checks.push(...stackChecks({ env: process.env, home: homedir(), registry: REGISTRY_PATH,
+  restartDue: checks.some(({ id, code }) => id === "code-current" && code === "stale") }));
 const result = summarise(checks);
 
 if (asJson) {
