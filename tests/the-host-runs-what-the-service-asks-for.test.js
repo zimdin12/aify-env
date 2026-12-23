@@ -431,6 +431,25 @@ test("ONE BAD CONTROL DOES NOT HIDE THE ONES BEHIND IT", async () => {
   assert.equal(processes.calls.starts.length, 1, "the control behind the bad one never ran");
 });
 
+test("a start the service did not confirm is not reported again: this host already treats it as unknown", async () => {
+  // Said later, "attached" would open a terminal that has ended meanwhile (#98).
+  const api = fakeApi({ controls: [control()] }), sent = [];
+  let down = true;
+  api.reportControl = async (id, patch) => {
+    sent.push([id, patch.status]);
+    if (down) throw Object.assign(new Error("no answer"), { status: 0 });
+  };
+  const pass = () => runTerminalControlPass({
+    api, processes: fakeProcesses(), environmentId: "e", cwdRoots: ROOTS, windows: true,
+    withinRoots: workspaceWithinRoots, buildSpec, resolveCandidates: resolveTo("C:/bin/claude-aify"), handles: createHandleBook(),
+  });
+  assert.equal((await pass()).failed, 1);
+  down = false;
+  api.claimControls = async () => ({ controls: [] });
+  await pass();
+  assert.deepEqual(sent, [["ctl-1", "completed"]]);
+});
+
 test("an empty queue is IDLE, which is the usual case and must be cheap", async () => {
   const result = await runTerminalControlPass({
     api: fakeApi({ controls: [] }), processes: fakeProcesses(), environmentId: "e",
