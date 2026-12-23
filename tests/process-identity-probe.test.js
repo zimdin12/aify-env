@@ -72,6 +72,17 @@ for (const state of ['gone', 'alive', 'unknown']) {
   });
 }
 
+for (const file of ['stat', 'cmdline']) {
+  test(`a process that ends while its ${file} is read is gone, not unknown, once the OS says so too`, async () => {
+    // Linux opens the file and then answers the read with ESRCH.
+    const fixture = new LinuxFixture();
+    fixture.files.set(`/proc/${token.pid}/${file}`, Object.assign(Error('ended'), { code: 'ESRCH' }));
+    for (const state of ['gone', 'alive', 'unknown']) {
+      assert.equal((await fixture.observer({ state: () => state }).probe([token.pid])).get(token.pid).alive, state === 'gone' ? false : null, state);
+    }
+  });
+}
+
 test('a denied stat read remains unknown even when an unrelated existence answer says gone', async () => {
   const fixture = new LinuxFixture();
   fixture.files.set(`/proc/${token.pid}/stat`, Object.assign(Error('denied'), { code: 'EACCES' }));
