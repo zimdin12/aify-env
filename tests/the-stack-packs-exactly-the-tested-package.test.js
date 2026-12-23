@@ -30,6 +30,31 @@ test('a package is known by its files, without the bytecode Python leaves beside
   assert.notEqual(payloadDigest(root), digest);
 });
 
+test("a clone with Git for Windows' default line endings holds the committed files", (t) => {
+  const root = folder(t), source = path.join(root, 'repository'), at = (name) => new URL(`../${name}`, import.meta.url);
+  const files = ['package.json', 'README.md', 'install.sh', ...Object.values(JSON.parse(fs.readFileSync(at('package.json'), 'utf8')).bin)];
+  for (const file of files) {
+    fs.mkdirSync(path.dirname(path.join(source, file)), { recursive: true });
+    fs.writeFileSync(path.join(source, file), fs.readFileSync(at(file), 'utf8').replaceAll('\r\n', '\n'));
+  }
+  const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(root, 'gitconfig') };
+  fs.writeFileSync(env.GIT_CONFIG_GLOBAL, '[user]\nname = Fixture\nemail = fixture@invalid.example\n[core]\nautocrlf = true\nsafecrlf = false\n');
+  const git = (...args) => {
+    const run = spawnSync('git', args, { cwd: source, env, encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+  };
+  const changedIn = (clone) => {
+    git('add', '.');
+    git('commit', '-qm', clone);
+    git('clone', '-q', source, path.join(root, clone));
+    return files.filter((file) => !fs.readFileSync(path.join(root, clone, file)).equals(fs.readFileSync(path.join(source, file))));
+  };
+  git('init', '-q');
+  assert.deepEqual(changedIn('without'), files, 'control: this setting changes every file that has no rule');
+  fs.copyFileSync(at('.gitattributes'), path.join(source, '.gitattributes'));
+  assert.deepEqual(changedIn('with'), []);
+});
+
 test('a package without a usable command is refused by its file', (t) => {
   const root = folder(t), bins = (bin, name = 'aify-wrapper') => {
     fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name, bin }));
