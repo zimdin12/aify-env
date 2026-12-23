@@ -119,7 +119,7 @@ test('an empty queue ends the worker: questions in a row share one, and the next
   const first = s.worker; s.projects = [];
   await s.runner.pass();
   assert.equal(await Promise.race([first.done.then(() => 'ended'), new Promise(resolve => setTimeout(resolve, 2000, 'still there'))]), 'ended');
-  assert.deepEqual(s.runner.state(), { runs: 3, stopped: [], problems: [] }, 'an end nobody asked for is no fault');
+  assert.deepEqual(s.runner.state(), { runs: 3, stopped: [], notes: [], problems: [] }, 'an end nobody asked for is no fault');
   await s.runner.pass(); assert.equal(s.starts, 1, 'an idle host starts none');
   s.projects = [{ projectId: 'p2', queued: 1 }];
   await s.runner.pass();
@@ -171,20 +171,31 @@ test('a worker that builds an index stays although nobody asks, serves the next 
   const ask = () => { s.projects = [{ projectId: 'p1', queued: 1 }]; return runner.pass(); }, idle = () => { s.projects = []; return runner.pass(); };
   await ask(); await idle(); await ask(); await idle();
   assert.equal(ended, 0, 'still indexing');
+  assert.match(runner.state().notes.join(), /building the cpp index of C:\/w since 2026-01-02T03:04:05.000Z/);
   assert.equal(answers[1].worker, answers[0].worker, 'the same worker, with the index it has so far');
   assert.deepEqual(answers[1].lines.at(-1), { id: 'indexing', call: 'indexing', args: {} }, 'about the worker, so it names no project');
   await idle();
   assert.equal(ended, 1, 'the index is built and nobody asks');
-  assert.deepEqual(runner.state(), { runs: 2, stopped: [], problems: [] });
+  assert.deepEqual(runner.state(), { runs: 2, stopped: [], notes: [], problems: [] });
   await idle(); assert.equal(ended, 1, 'an idle host asks and ends nothing');
 });
 test('only a clear yes keeps an idle worker: a refusal, another shape or a worker that ends does not', async t => {
   for (const said of [{ ok: false, problem: 'no such call' }, { ok: true }, { ok: true, indexing: 'yes' }, Error('the provider worker ended')]) {
     const s = scene(); t.after(() => s.runner.close()); await s.runner.pass();
-    const { worker } = s; worker.ask = async () => { if (said instanceof Error) throw said; return said; };
+    const { worker } = s; assert.ok(worker); worker.ask = async () => { if (said instanceof Error) throw said; return said; };
     s.projects = []; await s.runner.pass();
     assert.equal(await Promise.race([worker.done.then(() => 'ended'), new Promise(resolve => setTimeout(resolve, 2000, 'still there'))]), 'ended', JSON.stringify(said));
     assert.deepEqual(s.runner.state().problems, []);
+  }
+});
+
+test('a yes without a readable list keeps the worker and names nothing', async t => {
+  for (const servers of [undefined, null, 'cpp', { length: 1 }, [null, 'cpp', { repoRoot: 'C:/w', language: 'cpp' }]]) {
+    const s = scene(); t.after(() => s.runner.close()); await s.runner.pass();
+    s.worker.ask = async () => ({ ok: true, indexing: true, servers });
+    s.projects = []; await s.runner.pass(); await s.runner.pass();
+    assert.deepEqual([s.runner.state().notes, s.runner.state().problems], [[], []], JSON.stringify(servers));
+    assert.equal(await Promise.race([s.worker.done.then(() => 'ended'), new Promise(resolve => setTimeout(resolve, 100, 'still there'))]), 'still there');
   }
 });
 

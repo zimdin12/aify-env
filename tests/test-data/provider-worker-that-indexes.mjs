@@ -5,7 +5,7 @@ const lines = [], minute = setTimeout(() => process.exit(), 60_000);
 let left = 2;
 for await (const line of createInterface({ input: process.stdin })) {
   const request = JSON.parse(line);
-  const answer = request.call === 'indexing' ? { indexing: left-- > 0 } : { value: { worker: process.pid, lines: [...lines] }, provenance: null };
+  const answer = request.call === 'indexing' ? left-- > 0 ? { indexing: true, servers: [{ repoRoot: 'C:/w', language: 'cpp', since: '2026-01-02T03:04:05.000Z' }] } : { indexing: false } : { value: { worker: process.pid, lines: [...lines] }, provenance: null };
   lines.push(request);
   process.stdout.write(JSON.stringify({ id: request.id, ok: true, ...answer }) + '\n');
 }
