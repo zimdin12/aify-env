@@ -1,4 +1,5 @@
-# Other repositories pin these bytes by digest, including on Windows.
-lib/harness-facts-v1.json text eol=lf
-# Bash refuses CRLF line endings.
-scripts/suite-linux/inside.sh text eol=lf
+# Every clone gets the committed bytes, also with Git for Windows' default of CRLF. The install compares its package file by
+# file with what npm installed, other repositories pin files by digest, and Bash refuses CRLF.
+* text=auto eol=lf
+# A recorded console, with the line endings it had.
+*.out -text
