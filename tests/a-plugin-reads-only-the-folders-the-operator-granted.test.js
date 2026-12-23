@@ -51,11 +51,12 @@ test("A MALFORMED LIST VOIDS ONLY ITSELF: the workspaces still grant, and the fa
   assert.match(granted.problems[0], /not an absolute path/);
 });
 
-test("UNREADABLE DEFINITIONS GRANT NO WORKSPACE, and with nothing at all the reason is stated", async () => {
+test("UNREADABLE DEFINITIONS GRANT NO WORKSPACE, and a new PC without agents or a list has no fault to report", async () => {
   const unreadable = await readGrantedRoots({ definitions: { list: async () => { throw new Error("locked"); } }, readFile: () => "", platform: "win32" });
   assert.deepEqual(unreadable, { roots: [], problems: ["agent definitions are unreadable, so no workspace is granted"] });
   const empty = await readGrantedRoots({ definitions: { list: async () => ({ definitions: [] }) }, readFile: () => "", platform: "win32" });
-  assert.deepEqual(empty, { roots: [], problems: ["nothing is granted: no agent is defined and watchRoots is empty"] });
+  assert.deepEqual(empty, { roots: [], problems: [] },
+    "the doctor turned red on every new PC; a watched folder that is not granted is named by the plugin itself");
   const store = { list: async () => ({ definitions: [reading("a", "C:/docker/a")] }) };
   assert.deepEqual((await readGrantedRoots({ definitions: store, readFile: () => "", platform: "win32" })).roots, ["c:/docker/a"],
     "CONTROL: a readable store grants its workspace");

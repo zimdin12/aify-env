@@ -186,7 +186,12 @@ test("with no grant, nothing is read, and the doctor is told what to add", { ski
   await watcher.tick();
   assert.equal(s.spawns.length, 0);
   assert.equal(heads(dashboard.requests).length, 0);
-  const problems = watcher.state().problems.join("\n");
-  assert.match(problems, /nothing is granted: no agent is defined and watchRoots is empty/);
-  assert.match(problems, /proj is not read: no folder is granted/);
+  const { problems } = watcher.state();
+  assert.equal(problems.length, 1, problems.join("\n"));
+  assert.match(problems[0], /proj is not read: no folder is granted: define an agent that works in it, or add "watchRoots"/);
+
+  // A new PC: no agent, no list, and no project here to read. Nothing is asked, so nothing is wrong.
+  const fresh = await s.watcher(await fakeDashboard([]));
+  await fresh.tick();
+  assert.deepEqual(fresh.state().problems, []);
 });
