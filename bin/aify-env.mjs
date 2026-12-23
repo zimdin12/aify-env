@@ -379,6 +379,7 @@ const server = createServer(createDaemonHttp({
         modelSelections: boot.agentState?.modelSelections,
         stateHost: boot.agentState?.host ?? null,
         lifecycle: boot.agentState?.lifecycle ?? null,
+        herdrOrder: boot.paneOpener?.order ?? null,
         sessionFolders: boot.agentState?.sessionFolders ?? null,
         residents: boot.agentState?.residents?.report() ?? null,
         observedHarnesses: () => new Set(installedHarnesses(aifyLauncherFilesOnPath()).map((h) => h.client)),

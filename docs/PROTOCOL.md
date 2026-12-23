@@ -88,6 +88,10 @@ Screen text, raw errors and ordinary log lines are not returned through this fie
 `rosterRevision` is an opaque local invalidation token, not a roster or a verdict. The picker compares
 it for equality only while open; it still obtains its authoritative list through `/agents/startable`.
 
+`GET /agents/herdr-order` answers `{order, problem}`: the ids of the running processes in the order of their spaces in Herdr's
+sidebar. A process without a space is not in it. `order` is null when this aify-env does not run in a Herdr of its own or Herdr did
+not answer, and `problem` then says why. The view asks only while it lists the agents by that order.
+
 `unknown` is what the last sweep could not judge. The reaper keeps rather than reaps those, because
 dropping a live process out of the only place that knows about it is worse than the leak — but the
 decision has to surface here, or it quietly becomes a leak nobody sees.

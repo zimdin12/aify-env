@@ -180,7 +180,7 @@ test("NO HINT IS EVER CUT MID-ITEM, at any width a terminal can be", () => {
   // separated piece to be one this view actually produces, which cannot miss a shape nobody
   // predicted -- unlike hunting for a trailing ellipsis.
   const WHOLE = new Set(["↑↓ move", "1-9 jump", "g find", "p show console", "p hide console",
-    "enter attach", "m actions", "v more columns", "v fewer columns", "o by attention", "o by name", "c panes", "s start", "q quit"]);
+    "enter attach", "m actions", "v more columns", "v fewer columns", "o by attention", "o by herdr", "o by name", "c panes", "s start", "q quit"]);
   for (const columns of widthsToCheck) {
     const hint = hintAt(columns);
     assert.ok(hint, `no hint at all was drawn at ${columns} columns`);

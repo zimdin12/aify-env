@@ -371,7 +371,7 @@ decisions rather than bindings.
 | `m` | actions for the selected agent |
 | `s` | start an agent this host knows that has no worker: the list replaces the table, typing searches it, arrows move, Enter starts, Tab switches whether the highlighted agent gets a herdr space from its next start (aify-comms keeps the setting) |
 | `v` | more or fewer columns in the agents list: the status word, id, pid, service, io and uptime are in the extended set; kept in `~/.aify/tui.json` |
-| `o` | the agents by name (the default), or what needs looking at first: blocked and unknown, then working, then the rest; kept in `~/.aify/tui.json` as `sort` |
+| `o` | the agents by name (the default), or what needs looking at first: blocked and unknown, then working, then the rest, or as in Herdr's sidebar; kept in `~/.aify/tui.json` as `sort` |
 | `c` | the pane menu: each pane's letter (`s` services, `h` health, `a` agents, `d` detail, `r` roster, `x` exits, `n` notices, `t` traffic) collapses it to its heading or expands it; kept in `~/.aify/tui.json` |
 | `ctrl+]` | back, from anywhere |
 | `ctrl+l` | redraw the screen, if anything has smeared it (outside an attached pane, where it is the agent's) |
@@ -453,7 +453,9 @@ The view's own file, read when the view starts. `v`, `o` and the pane menu write
   `model` is in both defaults, between `out` and `title`; the other six are in neither.
 - `status` is the agent's dot and, after it, how long it has been in that state (`● 12m`), or why, when the state
   needs looking at (`● folder-trust` for a blocked agent). `status-word` adds the word: `● working 12m`.
-- `sort` is the agents table's row order: `name`, or `attention` (blocked and unknown first, then working).
+- `sort` is the agents table's row order: `name`, `attention` (blocked and unknown first, then working), or `herdr` (as the
+  spaces stand in Herdr's sidebar; agents without a space come last, by name). `herdr` needs an aify-env that runs in a Herdr of its
+  own (`herdr-aify env`). Anywhere else, or when Herdr does not answer, the agents are listed by name and the view says why.
 
 Every field is optional. A file that cannot be read, or names something unknown, does not stop the view: it draws
 the defaults, or the parts it could use, and says what is wrong under its header. `v`, `o` and `c` never rewrite such a

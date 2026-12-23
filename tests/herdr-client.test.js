@@ -23,6 +23,8 @@ test('endpoint and socket validation fail closed before network activity', () =>
   assert.equal(endpoint('http://127.0.0.1:12345'), 'http://127.0.0.1:12345');
   assert.throws(() => socketPath(''));
   assert.throws(() => socketPath('bad\npipe'));
+  // Herdr names its socket as a file, and on Windows listens on the pipe of that whole name (seen with 0.9.5).
+  if (process.platform === 'win32') assert.equal(socketPath('C:/a b/herdr.sock'), '\\\\.\\pipe\\C:\\a b\\herdr.sock');
 });
 
 test('selection rejects non-PTY, ambiguous and malformed targets', () => {
