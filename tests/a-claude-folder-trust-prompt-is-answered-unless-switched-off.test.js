@@ -58,6 +58,17 @@ test("cursor on No, exit: one DOWN, never Enter -- and on Yes: one Enter", async
   assert.deepEqual(folderTrustAnswer(cursorOnYes(screen)), { step: "accept-yes", keys: ENTER });
 });
 
+// Claude 2.1.358 asks "Trust this folder?" and writes the key hint in lower case. Both screens were read from a live
+// worker on 2026-12-25 (path redacted), the second one after the DOWN.
+const LOWER_CASE_HINT = (no, yes) => ["Trust this folder?", "", " C:\\work\\game", "",
+  " Files here can run code without asking. Learn more: https://code.claude.com/docs/en/permissions", "",
+  ` ${no} No, exit`, ` ${yes} Yes, I trust this folder`, "", " enter to confirm · esc to cancel"].join("\n");
+
+test("the dialog of claude 2.1.358, with its key hint in lower case, is answered the same way", () => {
+  assert.deepEqual(folderTrustAnswer(LOWER_CASE_HINT("❯", " ")), { step: "leave-no", keys: DOWN });
+  assert.deepEqual(folderTrustAnswer(LOWER_CASE_HINT(" ", "❯")), { step: "accept-yes", keys: ENTER });
+});
+
 test("anything but the whole dialog at the bottom types nothing", async () => {
   const screen = await capturedScreen();
   const cases = {
