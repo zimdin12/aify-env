@@ -177,3 +177,54 @@ test('renewal leaves transition, periodic activity, real output and exit frames 
   assert.equal(output[1].exitCode, 0);
   assert.deepEqual(f.idlePosts(), [], 'the silent worker posted an idle frame despite renewal');
 });
+
+// THE SERVICE GUESSES WHILE IT CANNOT HEAR THIS HOST: it closes the terminals of workers that are
+// still running here. After contact returns, the first thing to ask it is often a liveness frame,
+// and its answer repeats the guess. The heartbeat is what lets the service correct itself.
+const stoppedByGuess = () => reply({ terminal: { status: 'stopped' } });
+
+test('after an outage a liveness frame ends no worker before a heartbeat has been answered', async t => {
+  const f = await rig(t);
+  await f.pass(start('idle'), start('active'));
+  f.screen('proc-2', idle);
+  f.answerOutput(() => reply({}, 503));
+  await f.beat(() => reply({}, 503));
+  f.advance();
+  f.answerOutput(stoppedByGuess);
+  const before = f.posts.length;
+  await f.pass();
+  assert.deepEqual(f.posts.slice(before).map(p => p.id), ['idle', 'active'], 'both frames must have asked the service');
+  assert.deepEqual(f.stops, [], 'the answer to a frame stopped a living worker');
+  await f.beat(evidence({ idle: renewed, active: renewed }));
+  await f.pass();
+  assert.deepEqual(f.stops, [], 'a renewed worker was stopped');
+  await f.beat(evidence({ idle: ended, active: ended }));
+  await f.pass();
+  assert.deepEqual(f.stops, ['proc-1', 'proc-2'], 'an end the heartbeat confirms must still stop the worker');
+});
+
+test('a frame cannot end a worker the last heartbeat renewed, as after a pause no heartbeat noticed', async t => {
+  const f = await rig(t);
+  await f.pass(start('active'));
+  f.screen('proc-1', idle);
+  await f.beat(evidence({ active: renewed }));
+  f.advance();
+  f.answerOutput(stoppedByGuess);
+  const before = f.posts.length;
+  await f.pass();
+  assert.deepEqual(f.posts.slice(before).map(p => p.body.activity), [idle], 'the activity frame must have asked the service');
+  assert.deepEqual(f.stops, [], 'a frame overruled the heartbeat');
+});
+
+test('a service without terminal evidence still ends an orphan through a frame, once a heartbeat was answered', async t => {
+  const f = await rig(t);
+  await f.pass(start('orphan'));
+  await f.beat(() => reply({}, 503));
+  f.advance();
+  f.answerOutput(stoppedByGuess);
+  await f.pass();
+  assert.deepEqual(f.stops, [], 'stopped before contact was proven');
+  await f.beat({});
+  await f.pass();
+  assert.deepEqual(f.stops, ['proc-1']);
+});
