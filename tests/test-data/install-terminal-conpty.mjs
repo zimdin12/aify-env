@@ -30,13 +30,15 @@ const entry = process.argv[3] || path.join(ROOT, 'bin/aify-env-install.mjs');
 const terminal = pty.spawn(process.execPath, [entry, '--connect',
   `fixture-service=${f.endpoint}`, '--client', 'claude'], { cwd: f.home, env, cols: 400, rows: 30, useConptyDll: true });
 if (early) terminal.write('\r');
-let output = '', answered = false, completed = null, forced = false, deadline;
+let output = '', identified = false, answered = false, completed = null, forced = false, deadline;
 const cleanup = [];
 const endOwned = () => { if (forced) return; forced = true; cleanup.push('owned-terminal-kill'); terminal.kill(); };
 const absolute = setTimeout(endOwned, 15000);
 const exited = new Promise(resolve => terminal.onExit(resolve));
 terminal.onData(text => {
   output += text;
+  // The console asks which terminal this is (DA1) and starts the program 3 s later when nothing answers.
+  if (!identified && output.includes('\x1b[c')) { identified = true; terminal.write('\x1b[?1;2c'); }
   // As a person does: after reading the question. An early line gets the question again, so answer the last one shown.
   if (output.split('? [y/N] ').length > (early ? 2 : 1) && !answered) { answered = true; setTimeout(() => terminal.write(answer + '\r'), 600); }
   if (completed === null && output.includes(answer === 'y' ? 'chain: complete' : 'chain: not complete')) {
