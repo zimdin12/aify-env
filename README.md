@@ -224,6 +224,13 @@ what the last existing heartbeat or provider wait reported. Run `aify-env doctor
 The start picker reads the roster on open and refreshes an open list when the daemon reports a local
 change. `aify-env agents import` reads the roster when invoked.
 
+**Start while aify-comms does not answer.** aify-env then starts the agent itself. It continues the agent's
+last conversation. If that one can't be found on this computer, or no model answered in it, nothing starts
+and the reason is shown; start the agent when aify-comms is back. An agent that was never launched on this
+computer starts new. For Codex and Hermes the last conversation is not known here, so only a first start
+works. Once aify-comms is back, its dashboard shows the agent; the console comes with the agent's next restart
+from there.
+
 ### What it leaves behind, and what it does not
 
 Every process it starts is recorded in `~/.aify/env-processes.json` (`AIFY_ENV_PROCESS_RECORD` to move
