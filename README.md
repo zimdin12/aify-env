@@ -268,11 +268,20 @@ aify-env agents list
 aify-env agents show <id>
 aify-env agents set <id> role=reviewer model=gpt-5.5 effort=high
 aify-env agents set --harness claude model=opus --yes   # many at once (--all, --ids a,b); a dry run without --yes
+aify-env agents defaults          # the model and effort a new agent gets on this computer when none is given
+aify-env agents defaults claude model=opus effort=high   # set them; an empty value removes one
 aify-env agents models            # each agent's set model beside the one its session last answered with
 aify-env agents import            # what it would define from the agents your services know; --write does it
 ```
 
 A changed model reaches each agent at its next start, including a Claude session that resumes (0.9.1).
+
+**Defaults for new agents.** `agents.defaults.<harness>` in `~/.aify/config.json` holds a model and an effort
+for this computer. aify-env fills an empty one from there when it creates a definition, whether the
+command line, a service or an import asked for it. A given value wins, and so does a Claude model set as
+`env.ANTHROPIC_MODEL`. An agent that exists is never changed by a default, and neither is a definition file
+you write by hand. To run a new agent on the harness's own default, create it and then set `model=`. When the
+section can't be read or used, a creation that needs it is refused with the reason.
 
 For Claude, set `model` in the definition rather than also setting `env.ANTHROPIC_MODEL`.
 The writer warns on stderr when a save adds or changes this pair, even if the values match:
