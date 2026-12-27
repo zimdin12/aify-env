@@ -265,6 +265,27 @@ for (const code of ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']) test(`Start conne
   assert.deepEqual([answer.status, answer.body.notice, f.births.length, methods], [200, localNotice, 1, ['GET', 'POST']]);
 });
 
+for (const [how, fail] of [['dropped', () => { throw connectionFailure('ECONNRESET'); }],
+  ['timed out', () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); }]]) {
+  test(`a roster read that is ${how} asked for no Start, so the local route runs`, async t => {
+    const f = await rig(t);
+    const methods = [];
+    const remote = starter(f, async (_url, { method }) => { methods.push(method); return fail(); });
+    assert.deepEqual((await f.request('GET', 'startable', remote)).body.agents.map(row => row.id), ['lead']);
+    const answer = await f.request('POST', 'lead/start', remote);
+    assert.deepEqual([answer.status, answer.body.notice, f.births.length, methods], [200, localNotice, 1, ['GET', 'GET']]);
+  });
+}
+
+for (const [how, reply] of [['refused', () => new Response('denied', { status: 503 })], ['refused in its body', () => Response.json({ ok: false, error: 'denied' })]]) {
+  test(`a roster read that is ${how} was answered, so nothing starts locally`, async t => {
+    const f = await rig(t);
+    const answer = await f.request('POST', 'lead/start', starter(f, async () => reply()));
+    assert.deepEqual([answer.status, answer.body.started, f.births.length], [409, false, 0]);
+    assert.match(answer.body.problem, /denied/);
+  });
+}
+
 test('unstarted Comms plugin allows the local picker and Start', async t => {
   const f = await rig(t);
   const remote = createCommsPlugin({ endpoint: 'http://fixture.invalid' }).capabilities.agents;
