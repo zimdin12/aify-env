@@ -12,7 +12,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { parseAgentsArgs, runAgents } from "../bin/aify-env-agents.mjs";
-import { agentDefaultsFrom, unknownDefaultHarnesses, withAgentDefaults } from "../lib/agent-defaults.mjs";
+import { DEFAULT_HARNESSES, agentDefaultsFrom, fillAgentDefaults, modelOverrides, readDefaultsText, unknownDefaultHarnesses,
+  withAgentDefaults, writeAgentDefaults } from "../lib/agent-defaults.mjs";
 import { DefinitionStore } from "../lib/agent-definitions.mjs";
 
 const COMMAND = fileURLToPath(new URL("../bin/aify-env-agents.mjs", import.meta.url));
@@ -142,4 +143,22 @@ test("the arguments, and a section nobody can use is shown as unusable", async (
   const stranger = await show('{"agents":{"defaults":{"claude-code":{"model":"x"}}}}');
   assert.equal(stranger.code, 65);
   assert.match(stranger.lines.join("\n"), /^claude-code {2}UNUSABLE {2}no harness here has this name$/m);
+});
+
+test("the file is asked only when something is empty, and a file that is there but cannot be read refuses", (t) => {
+  const asked = [];
+  const read = () => { asked.push(1); return CONFIG; };
+  assert.deepEqual(fillAgentDefaults({ ...AGENT, model: "haiku", effort: "low" }, read).filled, {});
+  assert.deepEqual(fillAgentDefaults({ ...AGENT, harness: "pi" }, read).filled, {}, "a harness without definitions is the store's to refuse");
+  assert.equal(asked.length, 0);
+  assert.deepEqual(fillAgentDefaults(AGENT, read).filled, { model: "opus", effort: "high" });
+  assert.deepEqual(modelOverrides({ anthropic_model: "sonnet", ANTHROPIC_MODEL: " ", OTHER: "x" }), [["anthropic_model", "sonnet"]], "any case, and a blank one is none");
+
+  const root = home(t);
+  assert.equal(readDefaultsText({ home: root }), null, "no file");
+  writeAgentDefaults(DEFAULT_HARNESSES[0], { model: "opus" }, { home: root });
+  assert.deepEqual(agentDefaultsFrom(readDefaultsText({ home: root }), DEFAULT_HARNESSES[0]), { model: "opus" });
+  assert.deepEqual(fs.readdirSync(path.join(root, ".aify")), ["config.json"], "no temporary file is left");
+  const denied = () => { throw Object.assign(new Error("no"), { code: "EACCES" }); };
+  assert.throws(() => readDefaultsText({ home: root, readFile: denied }), /could not be read \(EACCES\)/);
 });
