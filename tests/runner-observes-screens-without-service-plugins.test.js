@@ -23,10 +23,10 @@ function fixture(t) {
   host.boot();
   const timers = new Set();
   const screenTimers = { schedule(fn) { timers.add(fn); return fn; }, cancel: fn => timers.delete(fn) };
-  let onData, onExit, reads = 0, changes = 0, viewport = null;
+  let onData, onExit, reads = 0, changes = 0, told = null, viewport = null;
   const terminal = { cols: 80, rows: 20, pid: 8192, onData: fn => onData = fn, onExit: fn => onExit = fn };
   const runner = new Runner({ openTerminal: () => terminal, managedHost: () => ({ host, instance: 'owner', url: 'http://127.0.0.1:1' }),
-    screenTimers, onScreenChange: () => changes++, loadCheckpoint: async () => () => ({ feed() { viewport = trust; },
+    screenTimers, onScreenChange: (change) => { changes++; told = change; }, loadCheckpoint: async () => () => ({ feed() { viewport = trust; },
       async text() { reads++; return viewport && { rows: viewport }; }, dispose() {} }) });
   const tick = async () => {
     for (const fn of [...timers]) { timers.delete(fn); await fn(); }
@@ -37,7 +37,7 @@ function fixture(t) {
     screens: () => runner.screenSightings?.() ?? [],
   });
   return { runner, host, tick, read, output: () => onData('pty'), exit: () => onExit({ exitCode: 0 }),
-    counts: () => [reads, changes], pending: () => timers.size };
+    counts: () => [reads, changes], told: () => told, pending: () => timers.size };
 }
 
 // Exercise RunnerScreens through its owner and the real HTTP route, not a second screen producer.
@@ -51,6 +51,8 @@ test('the core sees the bound trust dialog before any service subscribes', async
   assert.deepEqual([before.state, before.stateCause], ['blocked', 'folder-trust']);
   assert.deepEqual(f.runner.screenSightings().map(({ handle, lifetime }) => [handle, lifetime]), [[started.id, before.lifetime]]);
   assert.deepEqual(f.counts(), [2, 1]);
+  assert.equal(f.told().lifetime, before.lifetime, 'the change names whose screen it was');
+  assert.ok(f.told().readAt >= f.told().outputAt, 'and when it was read, after its output');
 
   const handles = createHandleBook(), reported = [];
   handles.remember('service-terminal', started.id);

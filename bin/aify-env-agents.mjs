@@ -17,6 +17,7 @@ import { LifecycleJournal } from "../lib/agent-lifecycle.mjs";
 import { ResidentStarts } from "../lib/resident-starts.mjs";
 
 import { installedHarnesses } from "../lib/advertise.mjs";
+import { DEFAULT_HARNESSES, agentDefaultsFrom, readDefaultsText, unknownDefaultHarnesses, writeAgentDefaults } from "../lib/agent-defaults.mjs";
 import { DefinitionStore } from "../lib/agent-definitions.mjs";
 import { DefinitionRefused, DefinitionStoreError } from "../lib/definition-errors.mjs";
 import { aifyLauncherFilesOnPath } from "../lib/launcher-scan.mjs";
@@ -40,6 +41,8 @@ const USAGE = [
   "                                               instructions herdrSpace env.<NAME>; -env.<NAME> unsets",
   "  aify-env agents set --all | --harness <h> | --ids a,b  model=X [effort=Y] [--yes]",
   "                                               many agents' model and effort; a dry run unless --yes",
+  "  aify-env agents defaults                    the model and effort a new agent gets here when none is given",
+  "  aify-env agents defaults <harness> model=X [effort=Y]   set them; an empty value removes one",
   "  aify-env agents models                      the model each agent is set to, and the one its session runs",
   "  aify-env agents remove <id>",
   "  aify-env agents import [--write] [--prefer <service>[:<id>]] ...",
@@ -66,6 +69,7 @@ export function parseAgentsArgs(argv) {
     ? { verb, id: rest[0], harness: rest[1], producer: rest[2], problem: "" }
     : fail("resident-start-binding needs an id, harness and native producer");
   if (verb === "list" || verb === "unlock" || verb === "models") return rest.length ? fail(`${verb} takes no arguments`) : { verb, problem: "" };
+  if (verb === "defaults") return parseDefaults(rest);
   if (verb === "recover") {
     const choice = { "--as-committed": "committed", "--as-not-committed": "not-committed" }[rest[0]];
     return rest.length === 1 && choice ? { verb, choice, problem: "" } : fail("recover needs --as-committed or --as-not-committed");
@@ -131,6 +135,20 @@ function parseBulkSet(rest) {
   return { verb: "set", select, changes, write, problem: "" };
 }
 
+/** `defaults` alone shows them; `defaults <harness> model=X [effort=Y]` changes one harness's. PURE. */
+function parseDefaults([harness, ...pairs]) {
+  const fail = (problem) => ({ verb: "defaults", problem });
+  if (harness === undefined) return { verb: "defaults", problem: "" };
+  if (harness.includes("=") || !pairs.length) return fail("defaults needs a harness and model=X or effort=Y");
+  const changes = {};
+  for (const pair of pairs) {
+    const at = pair.indexOf("=");
+    if (at < 1 || !BULK_KEYS.has(pair.slice(0, at))) return fail(`defaults takes model=X and effort=Y, not '${pair}'`);
+    changes[pair.slice(0, at)] = pair.slice(at + 1);
+  }
+  return { verb: "defaults", harness, changes, problem: "" };
+}
+
 /**
  * The agent `set` writes: the current definition (or a new one's defaults) with the changes applied.
  * The env is carried as a Map and rebuilt with Object.fromEntries, which defines own properties: an
@@ -162,9 +180,34 @@ function conflictLines(conflict) {
   ];
 }
 
+const orHarnessDefault = (value) => value || "(harness default)";
+/** What a new definition took from this computer's defaults, for the line that says it was written. */
+const filledNote = (filled = {}) => (Object.keys(filled).length
+  ? ` (${Object.entries(filled).map(([key, value]) => `${key} ${value}`).join(", ")} from this computer's defaults)` : "");
+
+/** `aify-env agents defaults`: set one harness's when asked, then show them all as the file now says. */
+function agentDefaults({ harness, changes }, { read, write }) {
+  if (harness) write(harness, changes);
+  const text = read();
+  const lines = DEFAULT_HARNESSES.map((name) => {
+    try {
+      const { model, effort } = agentDefaultsFrom(text, name);
+      return `${name}  model: ${orHarnessDefault(model)}  effort: ${orHarnessDefault(effort)}`;
+    } catch (error) {
+      if (!(error instanceof DefinitionRefused)) throw error;
+      return `${name}  UNUSABLE  ${error.message}`;
+    }
+  });
+  const unusable = lines.some((line) => line.includes("  UNUSABLE  "));
+  const strangers = unusable ? [] : unknownDefaultHarnesses(text);
+  lines.push(...strangers.map((name) => `${name}  UNUSABLE  no harness here has this name`),
+    "Used when an agent is created without them; agents that exist keep theirs. Kept in ~/.aify/config.json.");
+  return { code: unusable || strangers.length ? EXIT_FAILED : EXIT_OK, lines };
+}
+
 /** Run one parsed intent against a store. Returns the lines to print and the exit code. */
 export async function runAgents(intent, { store, installed, unlock = () => DefinitionStore.unlock(), importable = null,
-  actual = actualModel, residentStarts = null, sessionFolder = null }) {
+  actual = actualModel, residentStarts = null, sessionFolder = null, defaults = { read: readDefaultsText, write: writeAgentDefaults } }) {
   if (intent.verb === "resident-start-binding") {
     const captured = await residentStarts?.capture(intent.id, intent.harness, intent.producer);
     return !captured || captured.refused
@@ -172,6 +215,7 @@ export async function runAgents(intent, { store, installed, unlock = () => Defin
       : { code: EXIT_OK, lines: [JSON.stringify(captured)] };
   }
   if (intent.verb === "import") return importAgents(intent, { store, installed, importable });
+  if (intent.verb === "defaults") return agentDefaults(intent, defaults);
   if (intent.verb === "models") return agentModels({ store, importable, actual });
   if (intent.verb === "unlock") {
     const removed = unlock();
@@ -203,7 +247,7 @@ export async function runAgents(intent, { store, installed, unlock = () => Defin
     const seen = definitions.find((d) => d.id === intent.id);
     const expect = seen?.incarnation ? { incarnation: seen.incarnation, revision: seen.revision } : null;
     const result = await store.set(intent.id, applyChanges(seen?.agent, intent.changes), { installed, expect });
-    return { code: EXIT_OK, lines: [`${result.id}: incarnation ${result.incarnation} revision ${result.revision}`] };
+    return { code: EXIT_OK, lines: [`${result.id}: incarnation ${result.incarnation} revision ${result.revision}${filledNote(result.filled)}`] };
   }
   const removed = await store.remove(intent.id);
   // The running aify-env decides whether the agent's session folder can go now (lib/session-folders.mjs).
@@ -235,7 +279,7 @@ async function agentModels({ store, importable, actual }) {
     const sessions = [...(handles.get(entry.id) ?? [])];
     const runs = sessions.length > 1 ? { unknown: `the services name different sessions: ${sessions.join(", ")}` }
       : await actual({ harness, workspace, handle: sessions[0] ?? "" });
-    lines.push(`${entry.id}  ${harness}  set: ${model || "(harness default)"}  runs: `
+    lines.push(`${entry.id}  ${harness}  set: ${orHarnessDefault(model)}  runs: `
       + (runs.model ? `${runs.model} (last answered ${runs.at || "at an unknown time"})` : `UNKNOWN, ${runs.unknown}`));
   }
   if (!listed.definitions.length) lines.push("no agents are defined on this host");
@@ -267,8 +311,7 @@ async function setMany(intent, { store, installed }) {
     }
     const after = applyChanges(entry.agent, intent.changes);
     const moved = [...BULK_KEYS].filter((key) => (entry.agent[key] ?? "") !== after[key]);
-    const shown = (value) => value || "(harness default)";
-    lines.push(`${entry.id}  ${moved.length ? moved.map((key) => `${key}: ${shown(entry.agent[key])} -> ${shown(after[key])}`).join("  ") : "unchanged"}`);
+    lines.push(`${entry.id}  ${moved.length ? moved.map((key) => `${key}: ${orHarnessDefault(entry.agent[key])} -> ${orHarnessDefault(after[key])}`).join("  ") : "unchanged"}`);
     if (moved.length) plan.push({ entry, after });
   }
   if (!intent.write) return { code: EXIT_OK, lines: [`DRY RUN: nothing is written; --yes writes the ${plan.length} change(s) below.`, ...lines] };
@@ -302,14 +345,16 @@ async function importAgents(intent, { store, installed, importable }) {
     prefer: intent.prefer, check: definitionCheck(installed),
   });
   lines.push(...(rows.length ? planLines(rows) : ["no service reports an agent on this machine"]));
-  if (!intent.write) return { code: EXIT_OK, lines: ["DRY RUN: nothing is written; --write writes the rows marked import.", ...lines] };
+  if (!intent.write) return { code: EXIT_OK, lines: ["DRY RUN: nothing is written; --write writes the rows marked import.",
+    ...lines, ...(rows.some(({ decision, agent }) => decision === DECISION.IMPORT && !(agent.model && agent.effort))
+      ? ["An empty model or effort gets this computer's default, if it has one: aify-env agents defaults"] : [])] };
   // A SERVICE THAT DID NOT ANSWER may describe these agents differently, and its conflict would not show.
   if (silent.length) return { code: EXIT_FAILED, lines: [...lines, "nothing written: ask again when every service answers"] };
   let refused = 0;
   for (const row of rows.filter((candidate) => candidate.decision === DECISION.IMPORT)) {
     try {
       const result = await store.set(row.id, row.agent, { installed, expect: null });
-      lines.push(`written: ${result.id} incarnation ${result.incarnation} revision ${result.revision}`);
+      lines.push(`written: ${result.id} incarnation ${result.incarnation} revision ${result.revision}${filledNote(result.filled)}`);
     } catch (error) {
       if (!(error instanceof DefinitionRefused)) throw error;
       refused += 1;
