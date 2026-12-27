@@ -80,6 +80,7 @@ test("the unmoved entry process notice and runner registry remain joined to eval
   // The daemon is never imported (importing it runs it), so its wiring is read, as the other daemon-wiring tests do.
   const daemon = fs.readFileSync(new URL("../bin/aify-env.mjs", import.meta.url), "utf8");
   assert.match(daemon, /onProcessChange: \(\) => evaluateAgentState\(\)/);
+  assert.match(daemon, /onScreenChange: \(change\) => \{ boot\.sender\?\.screenChanged\(change\); evaluateAgentState\(\); \}/);
   assert.match(daemon, /evaluate: evaluateAgentState/, 'the real boot API receives that same entry evaluation function');
   // Moved turn/lifecycle payloads are asserted once through the real API in daemon-boot.test.js.
   // Their notification behavior is independently exercised by this file's actual receiver/journal cases.
