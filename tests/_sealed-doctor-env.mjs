@@ -36,3 +36,20 @@ export function ownHome(home = freshHome()) {
 export function sealedDoctorEnv(extra = {}, { home = freshHome() } = {}) {
   return { ...sealedDaemonEnv(), ...ownHome(home), ...extra };
 }
+
+/**
+ * The doctor's JSON report, or an error that says why there is none.
+ *
+ * "Unexpected end of JSON input" WAS ALL A FAILED RUN SAID (2026-10-28, doctor-live:217 on a host short of memory):
+ * the doctor printed nothing, and the exit status, signal and stderr that would have said why were thrown away. A
+ * failing doctor still prints a report, so the status is not asserted here; only a report that does not parse is.
+ */
+export function reportOf(result) {
+  try {
+    return JSON.parse(result.stdout);
+  } catch (error) {
+    throw new Error(`the doctor printed no report (${error.message}): status ${result.status}, signal ${result.signal}, `
+      + `spawn error ${result.error?.code ?? "none"}, stdout ${JSON.stringify(String(result.stdout ?? "").slice(-200))}, `
+      + `stderr ${JSON.stringify(String(result.stderr ?? "").slice(-800))}`);
+  }
+}

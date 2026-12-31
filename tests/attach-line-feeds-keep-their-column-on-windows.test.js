@@ -19,6 +19,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { LOCAL_SCREEN_RESET } from "../lib/attach-screen.mjs";
 import { ScreenEmulator } from "../lib/screen-emulator.mjs";
+import { openTerminal } from "./_open-terminal.mjs";
 
 const ESC = String.fromCharCode(27);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -46,7 +47,7 @@ async function inConsole(body) {
   `;
   // THE CHILD STAYS ALIVE AND IS KILLED, the way the other pty tests end one: awaiting a ConPTY child's own
   // exit leaves node-pty's output socket open, and the file never finished (measured).
-  const child = require("node-pty").spawn(process.execPath, ["--input-type=module", "-e", script],
+  const child = openTerminal(process.execPath, ["--input-type=module", "-e", script],
     { name: "xterm-256color", cols: 40, rows: 6 });
   let output = "";
   child.onData((data) => { output += data; });

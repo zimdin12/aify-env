@@ -17,10 +17,11 @@
 
 import assert from "node:assert/strict";
 import http from "node:http";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { test } from "node:test";
+
+import { openTerminal } from "./_open-terminal.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(HERE, "..", "bin", "aify-env-attach.mjs");
@@ -69,8 +70,7 @@ async function attachAndDetach(t, { stream = "" } = {}) {
   const daemon = slowInputDaemon({ inputDelayMs: 200, output: stream });
   await new Promise((resolve) => daemon.server.listen(0, "127.0.0.1", resolve));
   const endpoint = `http://127.0.0.1:${daemon.server.address().port}`;
-  const pty = createRequire(import.meta.url)("node-pty");
-  const child = pty.spawn(process.execPath, [CLI, "--id", "p1"], {
+  const child = openTerminal(process.execPath, [CLI, "--id", "p1"], {
     name: "xterm-color", cols: 80, rows: 24,
     env: { ...process.env, AIFY_ENV_ENDPOINT: endpoint, AIFY_ENV_LOCAL_SOCKET: "0" },
   });

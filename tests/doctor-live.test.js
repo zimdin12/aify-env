@@ -19,13 +19,13 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { sealedDaemonEnv } from "./_sealed-daemon-env.mjs";
-import { sealedDoctorEnv } from "./_sealed-doctor-env.mjs";
+import { packageCopy } from "./_package-copy.mjs";
+import { reportOf, sealedDoctorEnv } from "./_sealed-doctor-env.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const DAEMON = path.join(HERE, "..", "bin", "aify-env.mjs");
-const DOCTOR = path.join(HERE, "..", "bin", "aify-env-doctor.mjs");
+const CHECKOUT = path.join(HERE, "..");
 
-function startDaemon() {
+function startDaemon(pkg = CHECKOUT) {
   return new Promise((resolve, reject) => {
     // SEALED, like daemon.test.js: the daemon records what it owns and REAPS from that record at
     // startup. Pointed at the real ~/.aify path, a test could kill a process it never started.
@@ -41,7 +41,7 @@ function startDaemon() {
     // Sealing the process record but not the registry is the exact shape already written down as
     // "sealing an env var is not sealing an INPUT" -- a child sealed of every carrier still found
     // the fleet through a FILE.
-    const child = spawn(process.execPath, [DAEMON, "--port", "0"], {
+    const child = spawn(process.execPath, [path.join(pkg, "bin", "aify-env.mjs"), "--port", "0"], {
       stdio: ["ignore", "pipe", "pipe"],
       env: sealedDaemonEnv({ AIFY_ENV_PROCESS_RECORD: record }),
     });
@@ -66,8 +66,8 @@ const stopDaemon = (child) => new Promise((resolve) => {
 });
 
 /** Run the doctor with a registry path of our own, so it never reads the operator's. */
-function runDoctor(endpoint, registryPath) {
-  return spawnSync(process.execPath, [DOCTOR, "--json"], {
+function runDoctor(endpoint, registryPath, pkg = CHECKOUT) {
+  return spawnSync(process.execPath, [path.join(pkg, "bin", "aify-env-doctor.mjs"), "--json"], {
     encoding: "utf8",
     timeout: 60_000,
     // A home of its own (_sealed-doctor-env.mjs), so the operator's claude login and ~/.aify are not read.
@@ -77,23 +77,6 @@ function runDoctor(endpoint, registryPath) {
       AIFY_PROBE_TIMEOUT_MS: "1000",
     }),
   });
-}
-
-/**
- * The doctor's JSON report, or an error that says why there is none.
- *
- * "Unexpected end of JSON input" WAS ALL A FAILED RUN SAID (2026-10-28, doctor-live:217 on a host short of memory):
- * the doctor printed nothing, and the exit status, signal and stderr that would have said why were thrown away. A
- * failing doctor still prints a report, so the status is not asserted here; only a report that does not parse is.
- */
-function reportOf(result) {
-  try {
-    return JSON.parse(result.stdout);
-  } catch (error) {
-    throw new Error(`the doctor printed no report (${error.message}): status ${result.status}, signal ${result.signal}, `
-      + `spawn error ${result.error?.code ?? "none"}, stdout ${JSON.stringify(String(result.stdout ?? "").slice(-200))}, `
-      + `stderr ${JSON.stringify(String(result.stderr ?? "").slice(-800))}`);
-  }
 }
 
 // ONE LIVE DAEMON, ONE DOCTOR RUN, then one more once it has stopped. Four tests used to boot a daemon each to run the
@@ -150,16 +133,15 @@ test("NEGATIVE CONTROL, ON THE SAME REAL DAEMON: change the disk and the row goe
   // genuinely re-read rather than being the boot value under a second name, which would pass the
   // positive test perfectly and make the whole feature inert.
   //
-  // IT WRITES INTO THE REAL PACKAGE TREE, because that is the only thing this daemon hashes, and
-  // removes it in `finally`. The name is unmistakable and unique so a crashed run leaves something
-  // obviously disposable rather than something that looks like source.
+  // IT CHANGES A COPY that this daemon and this doctor run from. The first version wrote its file into the checkout, and
+  // another test that copied lib/ at that moment found the file and then missed it.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aify-doc-live-"));
   const registry = path.join(dir, "services.json");
-  const scratch = path.join(HERE, "..", "lib", `__disk-build-negative-control-${process.pid}.mjs`);
-  const { child, base } = await startDaemon();
+  const pkg = packageCopy(dir);
+  const { child, base } = await startDaemon(pkg);
   try {
     const before = await fetch(`${base}/health`).then((r) => r.json());
-    fs.writeFileSync(scratch, "// a file that exists only for the length of this test\n");
+    fs.writeFileSync(path.join(pkg, "lib", "added-after-the-start.mjs"), "// a file that exists only for the length of this test\n");
 
     // Past the cache window, which is what makes this a wait rather than a poll: `onDisk` is
     // deliberately answered from a cache so a heartbeat every 30 seconds does not re-hash the
@@ -177,13 +159,12 @@ test("NEGATIVE CONTROL, ON THE SAME REAL DAEMON: change the disk and the row goe
       "the BOOT build moved. It is the identity of what this process loaded and must not change while "
       + "it runs, or `did my restart take?` becomes unanswerable");
 
-    const report = reportOf(runDoctor(base, registry));
+    const report = reportOf(runDoctor(base, registry, pkg));
     const check = report.checks.find((c) => c.id === "code-current");
     assert.equal(check.state, "failed", `the disk changed and the row still read ${check.state}`);
     assert.match(check.fix, /reaps the managed workers/,
       "the row sent an operator to restart without naming what the restart costs them");
   } finally {
-    fs.rmSync(scratch, { force: true });
     await stopDaemon(child);
     fs.rmSync(dir, { recursive: true, force: true });
   }

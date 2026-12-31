@@ -1,6 +1,7 @@
 // Exercise the maintained npm entrypoint; a valid peer must not hide a missing named file.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -31,11 +32,11 @@ test('npm test refuses a missing named file even beside a real one and names it'
 });
 
 test('npm test refuses a fixture-owned directory beside a real named file', t => {
-  // Empty, uniquely owned directory beside the real peer; a relative selector avoids shell quoting differences.
-  const directory = fs.mkdtempSync(path.join(ROOT, 'tests', '.named-test-directory-'));
+  // Empty and of this test alone, outside the checkout that other tests read; quoted for the shell.
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'named-test-directory-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const selector = path.relative(ROOT, directory).split(path.sep).join('/');
-  const answer = run([REAL, selector]);
+  const answer = run([REAL, `"${selector}"`]);
   assert.doesNotMatch(answer.stdout, /known acquisition timeout before effects/, 'directory selection must be refused before the real peer executes');
   assert.equal(answer.status, 2, 'runner must refuse the directory before spawning Node: ' + answer.stdout + answer.stderr);
   assert.ok(answer.stderr.includes(selector), 'the refusal must name the directory');

@@ -20,13 +20,13 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import path from "node:path";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
 import { WIRE_ENCODINGS, inputPayload } from "../lib/input-encoding.mjs";
 import { Runner } from "../lib/runner.mjs";
 import { handleRequest } from "../lib/protocol.mjs";
+import { openTerminal } from "./_open-terminal.mjs";
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "aify-env-attach.mjs");
 
@@ -159,8 +159,7 @@ test("the real client SAYS its bytes are bytes", async (t) => {
 
   // A REAL TERMINAL, because the client refuses anything else -- without raw mode there are no
   // per-keystroke bytes to get the encoding wrong about.
-  const pty = createRequire(import.meta.url)("node-pty");
-  const child = pty.spawn(process.execPath, [CLI, "--id", "p1"], {
+  const child = openTerminal(process.execPath, [CLI, "--id", "p1"], {
     name: "xterm-color", cols: 80, rows: 24,
     env: { ...process.env, AIFY_ENV_ENDPOINT: endpoint, AIFY_ENV_LOCAL_SOCKET: "0" },
   });

@@ -40,6 +40,12 @@ const speaksAndStays = (text) => ({
   args: ["-e", `process.stdout.write(${JSON.stringify(text)}); setTimeout(() => {}, 3000)`],
 });
 
+/** Resolves once this process's output up to `end` has arrived, however long a busy host takes to start it. */
+const spoke = (runner, id, end) => new Promise((resolve) => {
+  let seen = "";
+  runner.subscribe(id, (text) => { seen += text; if (seen.includes(end)) resolve(seen); });
+});
+
 /** A fake pty, so geometry can be asserted without opening a real terminal in a test. */
 function fakeTerminal({ cols = 132, rows = 40 } = {}) {
   const handlers = [];
@@ -108,9 +114,9 @@ test("THE PRODUCER'S GEOMETRY IS ON THE WIRE, asked of the pty rather than assum
 test("A TRUNCATED REPLAY SAYS SO, and keeps saying so afterwards", async () => {
   // The cap is tiny here so the loss is reachable without megabytes of output.
   const runner = new Runner({ openTerminal: null, replayBytes: 16 });
-  const handle = await runner.start(speaksAndStays("x".repeat(200)));
+  const handle = await runner.start(speaksAndStays(`${"x".repeat(200)}end`));
   try {
-    await new Promise((r) => setTimeout(r, 200));
+    await spoke(runner, handle.id, "end");
     assert.equal(runner.streamMeta(handle.id).truncated, true,
       "the head of the history was dropped and the consumer was never told");
 
@@ -129,7 +135,7 @@ test("NEGATIVE CONTROL: a replay that FITS is not reported as truncated", async 
   const runner = new Runner({ openTerminal: null, replayBytes: 4096 });
   const handle = await runner.start(speaksAndStays("short"));
   try {
-    await new Promise((r) => setTimeout(r, 200));
+    await spoke(runner, handle.id, "short");
     assert.equal(runner.streamMeta(handle.id).truncated, false);
     assert.equal(runner.streamMeta(handle.id).replayBytes, 4096,
       "the cap is not reported, so a consumer cannot say how much history it has");
@@ -150,7 +156,7 @@ test("THE FLAG IS SET WHERE THE LOSS HAPPENS, not inferred from a full-looking b
   const runner = new Runner({ openTerminal: null, replayBytes: 10 });
   const handle = await runner.start(speaksAndStays("0123456789"));
   try {
-    await new Promise((r) => setTimeout(r, 200));
+    await spoke(runner, handle.id, "0123456789");
     assert.equal(runner.streamMeta(handle.id).truncated, false,
       "a history that fit EXACTLY was reported as truncated");
   } finally {
@@ -209,11 +215,12 @@ test("NEGATIVE CONTROL: a subscriber that wants no geometry still gets its outpu
   const runner = new Runner({ openTerminal: null });
   const handle = await runner.start(speaksAndStays("hello"));
   try {
-    const seen = [];
-    const stop = runner.subscribe(handle.id, (text) => seen.push(text));
+    let heard;
+    const hello = new Promise((resolve) => { heard = resolve; });
+    let seen = "";
+    const stop = runner.subscribe(handle.id, (text) => { seen += text; if (seen.includes("hello")) heard(); });
     assert.ok(stop, "a two-argument subscribe was refused");
-    await new Promise((r) => setTimeout(r, 200));
-    assert.ok(seen.join("").includes("hello"), "output stopped arriving for an old-style subscriber");
+    await hello; // a feed that sends it nothing leaves this open, and the test fails when the process has ended
     stop();
   } finally {
     await runner.stop(handle.id).catch(() => {});

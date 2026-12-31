@@ -7,18 +7,13 @@ import { createServer } from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { setTimeout as pause } from "node:timers/promises";
 
-const ROOT = fileURLToPath(new URL("../", import.meta.url));
+import { packageCopy } from "./_package-copy.mjs";
 
 export async function captureCurrencyHeartbeats({ advertise = true } = {}) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "aify-currency-"));
-  const pkg = path.join(scratch, "package");
-  fs.mkdirSync(pkg);
-  for (const name of ["bin", "lib", "package.json", "VERSION", "README.md"]) {
-    fs.cpSync(path.join(ROOT, name), path.join(pkg, name), { recursive: true });
-  }
+  const pkg = packageCopy(scratch);
   const received = [];
   const server = createServer(async (req, res) => {
     let text = "";

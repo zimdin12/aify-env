@@ -15,10 +15,11 @@
 
 import assert from "node:assert/strict";
 import http from "node:http";
-import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import { test } from "node:test";
+
+import { openTerminal } from "./_open-terminal.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(HERE, "..", "bin", "aify-env-attach.mjs");
@@ -76,8 +77,7 @@ test("a key typed before the handshake finishes still reaches the daemon", async
   // A REAL TERMINAL ON BOTH ENDS, because the client refuses anything else -- and rightly: without
   // raw mode every keystroke is line buffered and Ctrl-C never reaches the program. A piped spawn
   // exits 64 before any of this can be observed, which is how the defect stayed invisible.
-  const pty = createRequire(import.meta.url)("node-pty");
-  const child = pty.spawn(process.execPath, ["--import", HOLD_CONNECT, CLI, "--id", "p1"], {
+  const child = openTerminal(process.execPath, ["--import", HOLD_CONNECT, CLI, "--id", "p1"], {
     name: "xterm-color", cols: 80, rows: 24,
     env: { ...process.env, AIFY_ENV_ENDPOINT: endpoint, AIFY_ENV_LOCAL_SOCKET: "1" },
   });

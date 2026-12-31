@@ -178,8 +178,9 @@ const jobScript = `import { HeavyLease } from '${module}';
   process.exitCode = await new HeavyLease(dir).run(resource, [process.execPath, '-e', work, label],
     () => console.log('waiting'), JSON.parse(demand));`;
 
-async function until(t, ready) {
+async function until(t, ready, ended = () => null) {
   while (!ready()) {
+    if (ended()) throw new Error(ended());
     if (t.signal.aborted) throw new Error('the test ended before the condition held');
     await new Promise(resolve => setTimeout(resolve, 10));
   }
@@ -191,7 +192,7 @@ test('a solo job waits for a heavy and a gpu job to drain, stops neither, then h
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => server.close());
-  const sockets = new Map();
+  const sockets = new Map(), jobs = new Map();
   server.on('connection', socket => socket.once('data', label => sockets.set(String(label), socket)));
   t.after(() => { for (const socket of sockets.values()) socket.destroy(); });
   const job = (label, resource, demand) => {
@@ -200,9 +201,12 @@ test('a solo job waits for a heavy and a gpu job to drain, stops neither, then h
     t.after(() => child.kill());
     const lines = [];
     child.stdout.on('data', chunk => lines.push(...String(chunk).trim().split(/\r?\n/)));
+    jobs.set(label, child);
     return { waits: () => lines.filter(line => line === 'waiting').length, end: once(child, 'exit').then(([code]) => code) };
   };
-  const connected = async label => { await until(t, () => sockets.has(label)); return sockets.get(label); };
+  // A job that ends before its command connects never will: say so, with its exit code, and not after the time limit.
+  const ended = label => { const { exitCode, signalCode } = jobs.get(label); return exitCode === null && signalCode === null ? null : `job ${label} ended (${exitCode ?? signalCode}) before its command connected`; };
+  const connected = async label => { await until(t, () => sockets.has(label), () => ended(label)); return sockets.get(label); };
   const finish = async (label, running) => { (await connected(label)).write('go'); assert.equal(await running.end, 0, label); };
 
   const h = job('h', 'host-heavy', heavy(1)), g = job('g', 'gpu', null);

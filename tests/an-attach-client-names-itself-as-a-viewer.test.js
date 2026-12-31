@@ -13,11 +13,11 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { createRequire } from "node:module";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { InputSocketServer, localSocketAddress } from "../lib/input-socket.mjs";
+import { openTerminal } from "./_open-terminal.mjs";
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "aify-env-attach.mjs");
 const VIEWER = /^attach:[0-9a-f]{8}$/;
@@ -60,8 +60,7 @@ async function recordingDaemon({ withSocket }) {
 }
 
 function attach(t, endpoint, localSocket) {
-  const pty = createRequire(import.meta.url)("node-pty");
-  const child = pty.spawn(process.execPath, [CLI, "--id", "p1"], {
+  const child = openTerminal(process.execPath, [CLI, "--id", "p1"], {
     name: "xterm-color", cols: 80, rows: 24,
     env: { ...process.env, AIFY_ENV_ENDPOINT: endpoint, AIFY_ENV_LOCAL_SOCKET: localSocket },
   });

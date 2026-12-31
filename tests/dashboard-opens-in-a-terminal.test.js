@@ -16,6 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { freePort } from "./_free-port.mjs";
+import { openTerminal } from "./_open-terminal.mjs";
 import { sealedHomeEnv } from "./_sealed-daemon-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -98,7 +99,7 @@ test("a terminal gets the view", async (t) => {
   }
   const record = tempRecord("tty");
   const port = await freePort();
-  const child = pty.spawn(process.execPath, [ENTRY, "--port", String(port)], {
+  const child = openTerminal(process.execPath, [ENTRY, "--port", String(port)], {
     name: "xterm-color", cols: 120, rows: 40, cwd: ROOT, env: sealedEnv(record, port),
   });
   let out = "";
@@ -129,7 +130,7 @@ test("AIFY_NO_DASHBOARD keeps a terminal on the plain banner", async (t) => {
   }
   const record = tempRecord("nodash");
   const port = await freePort();
-  const child = pty.spawn(process.execPath, [ENTRY, "--port", String(port)], {
+  const child = openTerminal(process.execPath, [ENTRY, "--port", String(port)], {
     name: "xterm-color", cols: 120, rows: 40, cwd: ROOT,
     env: { ...sealedEnv(record, port), AIFY_NO_DASHBOARD: "1" },
   });

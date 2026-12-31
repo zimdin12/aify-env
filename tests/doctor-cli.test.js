@@ -20,7 +20,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { sealedDoctorEnv } from "./_sealed-doctor-env.mjs";
+import { reportOf, sealedDoctorEnv } from "./_sealed-doctor-env.mjs";
 
 const DOCTOR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "aify-env-doctor.mjs");
 // Fetch refuses this port before opening a connection. A registered service still hasn't answered.
@@ -102,7 +102,7 @@ const ONE_SILENT_SERVICE = JSON.stringify({ version: 1, services: { "aify-comms"
 
 test("--json emits the three-state shape with an exit code inside it", () => {
   const res = runDoctor({ registry: undefined, args: ["--json"] });
-  const report = JSON.parse(res.stdout);
+  const report = reportOf(res);
   assert.ok(Array.isArray(report.checks) && report.checks.length > 0);
   for (const check of report.checks) {
     assert.ok(["passed", "failed", "unanswered"].includes(check.state), check.state);
@@ -128,7 +128,7 @@ test("--strict exits non-zero when a check FAILED", () => {
 
 test("a port blocked by fetch is a configuration failure, not evidence to start Env", () => {
   const res = runDoctor({ endpoint: NOWHERE, args: ["--json", "--strict"] });
-  const row = JSON.parse(res.stdout).checks.find(check => check.id === "environment");
+  const row = reportOf(res).checks.find(check => check.id === "environment");
   assert.equal(row.state, "failed", JSON.stringify(row));
   assert.match(row.detail, /fetch.*bad port/i);
   assert.match(row.detail, /127\.0\.0\.2:1\b/);
@@ -139,7 +139,7 @@ test("a port blocked by fetch is a configuration failure, not evidence to start 
 
 test("a refused environment port still reports ECONNREFUSED and advises starting Env", () => {
   const res = runDoctor({ args: ["--json"] });
-  const row = JSON.parse(res.stdout).checks.find(check => check.id === "environment");
+  const row = reportOf(res).checks.find(check => check.id === "environment");
   assert.equal(row.state, "failed");
   assert.match(row.detail, /ECONNREFUSED/);
   assert.match(row.fix, /start one with/i);
@@ -149,7 +149,7 @@ test("--strict does NOT exit 0 when a registered service is merely SILENT", () =
   // The property the third state exists for. If unanswered exited 0 here, a fleet of silent services
   // would look exactly like a healthy one.
   const res = runDoctor({ registry: ONE_SILENT_SERVICE, args: ["--strict", "--json"] });
-  const report = JSON.parse(res.stdout);
+  const report = reportOf(res);
   const service = report.checks.find((check) => check.id === "aify-comms");
   assert.equal(service.state, "unanswered", "a silent service must not read as failed or passed");
   assert.notEqual(res.status, 0);
@@ -157,14 +157,14 @@ test("--strict does NOT exit 0 when a registered service is merely SILENT", () =
 
 test("a registered service is actually probed, not assumed", () => {
   // Without this, the check could be reporting on nothing at all and still look right.
-  const report = JSON.parse(runDoctor({ registry: ONE_SILENT_SERVICE, args: ["--strict", "--json"] }).stdout);
+  const report = reportOf(runDoctor({ registry: ONE_SILENT_SERVICE, args: ["--strict", "--json"] }));
   assert.ok(report.checks.some((check) => check.id === "aify-comms"), "the service was never probed");
 });
 
 test("a host with NO registry still produces a report", () => {
   // A fresh machine is a legitimate machine, and a verifier that refuses to run on one is useless
   // exactly when somebody is trying to work out why nothing is installed.
-  const report = JSON.parse(runDoctor({ registry: undefined, args: ["--json"] }).stdout);
+  const report = reportOf(runDoctor({ registry: undefined, args: ["--json"] }));
   const registryCheck = report.checks.find((check) => check.id === "registry");
   assert.equal(registryCheck.state, "passed");
   assert.match(registryCheck.detail, /no services/i);
@@ -172,7 +172,7 @@ test("a host with NO registry still produces a report", () => {
 
 test("every failed check carries a fix", () => {
   // A failure without a remedy is a complaint. Enforced at construction, asserted here end to end.
-  const report = JSON.parse(runDoctor({ registry: undefined, args: ["--json"] }).stdout);
+  const report = reportOf(runDoctor({ registry: undefined, args: ["--json"] }));
   for (const check of report.checks.filter((c) => c.state === "failed")) {
     assert.ok(check.fix && check.fix.length > 0, `${check.id} failed without a fix`);
   }
@@ -180,7 +180,7 @@ test("every failed check carries a fix", () => {
 
 test("the human output names the state of every check", () => {
   const res = runDoctor({ registry: undefined });
-  const report = JSON.parse(runDoctor({ registry: undefined, args: ["--json"] }).stdout);
+  const report = reportOf(runDoctor({ registry: undefined, args: ["--json"] }));
   for (const check of report.checks) {
     assert.match(res.stdout, new RegExp(check.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   }
@@ -201,7 +201,7 @@ test("an unreadable-version registry yields no per-service rows to contradict it
     version: 2,
     services: { "aify-comms": { endpoint: NOWHERE }, "aify-other": { endpoint: NOWHERE } },
   });
-  const report = JSON.parse(runDoctor({ registry, args: ["--json"] }).stdout);
+  const report = reportOf(runDoctor({ registry, args: ["--json"] }));
   const ids = report.checks.map((check) => check.id);
 
   assert.ok(ids.includes("registry"), "the registry check is missing entirely");
@@ -216,7 +216,7 @@ test("an unreadable-version registry yields no per-service rows to contradict it
 test("a SUPPORTED-version registry still produces its per-service rows", () => {
   // The negative control. Skipping the probes whenever anything looked odd would make the test above
   // pass while quietly disabling the service checks altogether.
-  const report = JSON.parse(runDoctor({ registry: ONE_SILENT_SERVICE, args: ["--strict", "--json"] }).stdout);
+  const report = reportOf(runDoctor({ registry: ONE_SILENT_SERVICE, args: ["--strict", "--json"] }));
   assert.ok(
     report.checks.map((check) => check.id).includes("aify-comms"),
     "a valid registry produced no service row, so the probes are off for everyone",

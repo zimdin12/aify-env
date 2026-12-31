@@ -100,14 +100,16 @@ test("the parts are read when the signal arrives, not when this is built", async
 });
 
 test("B1: the residents role is released inside the awaited wait, after the view stops, beside the rest", async () => {
-  // THE RELEASE IS THE SLOW ONE, so a release that was fired and forgotten would land after beforeStop resolved.
+  // THE RELEASE ENDS LAST, one turn after both others: fired and forgotten it would land after beforeStop resolved, and
+  // waited for first it would hold them up for good. By the clock (10 and 60 ms) a busy host swapped the order.
   const { done, step } = recorder();
+  const ended = {}, plugins = new Promise((resolve) => { ended.plugins = resolve; });
   const hooks = daemonShutdownHooks({
     runner: {},
     stopView: () => done.push("view"),
-    releaseResidents: step("residents-released", 60),
+    releaseResidents: async () => { await plugins; await new Promise(setImmediate); done.push("residents-released"); },
     inputSocket: () => ({ stop: step("socket", 10) }),
-    servicePlugins: { stopAll: step("plugins", 10) },
+    servicePlugins: { stopAll: async () => { await step("plugins", 10)(); ended.plugins(); } },
     closeHttpServer: () => {}, clearOwned: () => {}, exit: () => {}, write: () => {},
   });
   await hooks.beforeStop();
