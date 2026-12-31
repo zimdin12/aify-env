@@ -51,7 +51,7 @@ const both = ['lock', 'watch host-heavy', 'watch gpu', 'watch pending', 'unlock'
 const requeued = [...both, 'lock', 'unlock'];
 
 test('each declared class is admitted on an idle host; any other class is refused 64', () => {
-  for (const kind of Object.keys(classes)) assert.ok(harness().leases.acquire('host-heavy', assert.fail, { class: kind, cores: 1, memory: 1 }).id, kind);
+  for (const kind of Object.keys(classes)) assert.ok(harness().leases.acquire('host-heavy', assert.fail, { class: kind, cores: kind === 'long' ? 0 : 1, memory: 1 }).id, kind);
   assert.throws(() => harness().leases.acquire('host-heavy', assert.fail, { class: 'routine', cores: 1, memory: 1 }),
     error => error.exitCode === 64 && /--class heavy\|benchmark\|exclusive/.test(error.message));
 });

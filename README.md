@@ -603,6 +603,12 @@ aify-env lease run host-heavy --class exclusive --cores 8 --memory-mib 4000 -- <
 ```
 
 - An exclusive run waits until every other job in the lease has ended. Exclusive runs go in the order they asked.
+- **A run of hours takes class `long`,** which declares its memory and no cores:
+  `aify-env lease run host-heavy --class long --memory-mib 8000 -- <program> [args...]`. It keeps no other job waiting
+  and waits only for memory. It runs below normal priority. While a benchmark runs, all its processes together get 1% of
+  the processor, and `aify-env lease status` shows `"heldBack":true`. Nothing in it is stopped or suspended, but it
+  makes next to no progress in that time, and its own time limits keep running. A job that it starts through the lease
+  counts as part of it.
 - The lease holds back only jobs that use it. Keep at most one run of a project waiting, so that others get in between.
 - The two numbers must fit what the computer has free. The full Linux suite used at most 1.5 GB.
 - The program gets a console without a window, so nothing it starts opens one. From a terminal it can print but not read.
