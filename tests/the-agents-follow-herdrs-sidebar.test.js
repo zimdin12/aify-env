@@ -20,7 +20,8 @@ import { paneOpenerFor } from "../lib/herdr-pane-opener.mjs";
 import { socketPath } from "../lib/herdr.mjs";
 import { handleRequest } from "../lib/protocol.mjs";
 import { layoutFrom } from "../lib/tui-layout.mjs";
-import { nextSort, sortRows, whyNotHerdr } from "../lib/tui-panes/row-order.mjs";
+import { nextSort, sortRows, whyNotHerdr, keptHerdrOrder } from "../lib/tui-panes/row-order.mjs";
+import { collectSnapshot } from "../lib/view-snapshot.mjs";
 
 const rows = (...labels) => labels.map((label) => ({ id: `p-${label}`, label }));
 const labels = (list) => list.map((row) => row.label);
@@ -155,6 +156,37 @@ test("THROUGH THE VIEW: a reorder in Herdr shows at the next refresh, and a lost
   body = { error: "no such route" }; status = 404;
   await new Promise((resolve) => setTimeout(resolve, 60));
   assert.match(await seen("alpha bravo charlie"), /by name, not in Herdr's order: the running aify-env is older/);
+});
+
+test("an answer that is only late leaves the last order standing, and the next one counts again", async (t) => {
+  // Seen 2026-12-31: a busy computer answered this in up to 3.6 s, the view waits 1.5, and the list jumped to names and back.
+  const late = async () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); };
+  const says = (body) => async () => ({ ok: true, status: 200, json: async () => body });
+  let answer = late, asks = 0;
+  const { seen } = await view(t, { sort: "herdr", answer: () => { asks += 1; return answer(); } });
+  assert.match(await seen("alpha bravo charlie"), /by name, not in Herdr's order: timed out/, "nothing to keep yet");
+  const refreshed = async () => { for (const from = asks; asks < from + 3; ) await new Promise((resolve) => setTimeout(resolve, 5)); };
+  answer = says({ order: ["p-charlie", "p-alpha", "p-bravo"], problem: "" });
+  await seen("charlie alpha bravo");
+  answer = late;
+  await refreshed();
+  assert.doesNotMatch(await seen("charlie alpha bravo"), /not in Herdr's order/);
+  answer = says({ order: ["p-bravo", "p-charlie", "p-alpha"], problem: "" });
+  await seen("bravo charlie alpha");
+  answer = says({ order: null, problem: "Herdr did not answer (ENOENT)" });
+  await seen("alpha bravo charlie");
+  answer = late;
+  await refreshed();
+  assert.match(await seen("alpha bravo charlie"), /by name, not in Herdr's order: Herdr did not answer/, "a late answer after a lost Herdr brings nothing back");
+});
+
+test("a refresh in which aify-env itself is late loses no order either; one it refuses does", async () => {
+  const shot = (error) => collectSnapshot({ endpoint: "http://127.0.0.2:1", registryPath: "/nonexistent/services.json", sort: "herdr", readFile: () => "",
+    readDefinitions: () => new Map(), readCredentialStore: async () => ({ names: [] }), readInvocationRegistries: () => [], fetchImpl: async () => { throw error; } });
+  const last = { order: ["p-1"], problem: "" };
+  assert.equal(keptHerdrOrder(last, (await shot(new DOMException("late", "TimeoutError"))).herdrOrder), last);
+  assert.equal(keptHerdrOrder(last, (await shot(new Error("ECONNREFUSED"))).herdrOrder).order, null);
+  assert.equal(keptHerdrOrder(last, null), null, "a view that no longer lists by Herdr keeps nothing");
 });
 
 test("a view in another order never asks for Herdr's", async (t) => {

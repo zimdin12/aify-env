@@ -471,7 +471,8 @@ The view's own file, read when the view starts. `v`, `o` and the pane menu write
   needs looking at (`● folder-trust` for a blocked agent). `status-word` adds the word: `● working 12m`.
 - `sort` is the agents table's row order: `name`, `attention` (blocked and unknown first, then working), or `herdr` (as the
   spaces stand in Herdr's sidebar; agents without a space come last, by name). `herdr` needs an aify-env that runs in a Herdr of its
-  own (`herdr-aify env`). Anywhere else, or when Herdr does not answer, the agents are listed by name and the view says why.
+  own (`herdr-aify env`). Anywhere else, or when Herdr does not answer, the agents are listed by name and the view says why. While
+  a busy computer only makes that answer late, the last order stays.
 
 Every field is optional. A file that cannot be read, or names something unknown, does not stop the view: it draws
 the defaults, or the parts it could use, and says what is wrong under its header. `v`, `o` and `c` never rewrite such a
