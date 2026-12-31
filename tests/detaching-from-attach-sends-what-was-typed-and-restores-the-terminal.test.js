@@ -16,8 +16,10 @@
 // defects live in the order of statements in `bin/aify-env-attach.mjs`, which a unit test cannot see.
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import http from "node:http";
-import { fileURLToPath } from "node:url";
+import os from "node:os";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -26,6 +28,7 @@ import { openTerminal } from "./_open-terminal.mjs";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(HERE, "..", "bin", "aify-env-attach.mjs");
 const DETACH = String.fromCharCode(29);
+const SAYS_WHAT_IT_READ = pathToFileURL(path.join(HERE, "fixtures", "says-what-it-read.mjs")).href;
 
 /** A daemon that answers each keystroke after `inputDelayMs`, recording it on ARRIVAL. */
 function slowInputDaemon({ inputDelayMs, output = "" }) {
@@ -70,9 +73,11 @@ async function attachAndDetach(t, { stream = "" } = {}) {
   const daemon = slowInputDaemon({ inputDelayMs: 200, output: stream });
   await new Promise((resolve) => daemon.server.listen(0, "127.0.0.1", resolve));
   const endpoint = `http://127.0.0.1:${daemon.server.address().port}`;
-  const child = openTerminal(process.execPath, [CLI, "--id", "p1"], {
+  const readLog = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "aify-detach-")), "read");
+  fs.writeFileSync(readLog, "");
+  const child = openTerminal(process.execPath, ["--import", SAYS_WHAT_IT_READ, CLI, "--id", "p1"], {
     name: "xterm-color", cols: 80, rows: 24,
-    env: { ...process.env, AIFY_ENV_ENDPOINT: endpoint, AIFY_ENV_LOCAL_SOCKET: "0" },
+    env: { ...process.env, AIFY_ENV_ENDPOINT: endpoint, AIFY_ENV_LOCAL_SOCKET: "0", AIFY_TEST_READ_LOG: readLog },
   });
   let output = "";
   let exited = false;
@@ -87,10 +92,16 @@ async function attachAndDetach(t, { stream = "" } = {}) {
   for (const until = Date.now() + 8000; Date.now() < until && !output.includes("attached to"); ) await wait(25);
   assert.ok(output.includes("attached to"), `the client never attached: ${JSON.stringify(output)}`);
 
+  // EACH KEY ONCE THE LAST ONE WAS READ. The client takes Ctrl+] only when it arrives alone, so that a paste holding that
+  // byte is not a detach. Typed 30 ms after "def", a busy host delivered the two as one, and nothing detached.
+  const read = async (text) => {
+    for (const until = Date.now() + 8000; Date.now() < until && fs.readFileSync(readLog, "latin1") !== text; ) await wait(5);
+    assert.equal(fs.readFileSync(readLog, "latin1"), text, "the client did not read what was typed");
+  };
   child.write("abc");        // goes out, and the daemon takes 200 ms to answer it
-  await wait(60);
+  await read("abc");
   child.write("def");        // queued behind it
-  await wait(30);
+  await read("abcdef");
   const before = output.length;
   child.write(DETACH);       // detach while "def" is still waiting to be sent
   for (const until = Date.now() + 5000; Date.now() < until && !exited; ) await wait(25);
