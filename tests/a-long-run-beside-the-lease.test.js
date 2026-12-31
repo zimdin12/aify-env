@@ -254,6 +254,28 @@ test('a benchmark whose whole tree is stopped lets the run go on; one that lost 
   assert.equal(await run.finish(), 7);
 });
 
+test('a held-back run that lost its monitor and launcher is still let go on, and can be held back again', windows, async () => {
+  const dir = scratch(), leases = new HeavyLease(dir), run = job(dir, long, 'run');
+  await run.up();
+  const first = job(dir, benchmark, 'first');
+  await first.up();
+  const { launcher } = leases.claims(pool).find(row => isLong(row.demand));
+  const stopped = once(run.child, 'exit');
+  run.child.kill();
+  await stopped;
+  process.kill(launcher.pid);
+  await until('only the keeper has the Job open', () => !leases.os.process(launcher.pid, current => current.started === launcher.started));
+  assert.equal(heldBack(leases), true);
+  await first.finish();
+  await until('the run goes on', () => heldBack(leases) === false);
+  const second = job(dir, benchmark, 'second');
+  await second.up();
+  assert.equal(heldBack(leases), true);
+  await second.finish();
+  await run.finish();
+  await until('its claim goes', () => receipts(dir).length === 0);
+});
+
 test('the keeper lifts the cap when the benchmark was one of an aify-env that knows no long runs', windows, async () => {
   const dir = scratch(), leases = new HeavyLease(dir), run = job(dir, long, 'run');
   await run.up();
